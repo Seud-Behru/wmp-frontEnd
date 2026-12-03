@@ -1,0 +1,26 @@
+services:
+  wmp-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wmp-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    restart: unless-stopped
+
+  wmp-frontend-dev:
+    image: node:22-alpine
+    container_name: wmp-frontend-dev
+    profiles: ["dev"]
+    working_dir: /app
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - /app/node_modules
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+    command: sh -c "npm install --legacy-peer-deps && npm run dev -- -H 0.0.0.0"
