@@ -1,185 +1,502 @@
 'use client';
 
-import { Building2, Layers, Plus, Users } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Archive, Building2, Layers, Plus, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { useWmpStore } from '@/lib/store/wmpStore';
+import { ApiClientError } from '@/lib/api/client';
+import { orgApi, type OrgUnitKind } from '@/lib/api/org';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { usersApi } from '@/lib/api/users';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import { formatCalendarDate } from '@/lib/utils/dates';
+
+type SelectedUnit = { kind: OrgUnitKind; id: string } | null;
 
 export default function AdminOrganizationPage() {
-  const departments = useWmpStore((s) => s.departments);
-  const teams = useWmpStore((s) => s.teams);
-  const groups = useWmpStore((s) => s.groups);
-  const programs = useWmpStore((s) => s.programs);
-  const users = useWmpStore((s) => s.users);
-  const addGroupMemberAndSyncTasks = useWmpStore((s) => s.addGroupMemberAndSyncTasks);
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const [selectedId, setSelectedId] = useState('team-erp');
+  const canManageOrg =
+    hasPermission(permissions, 'org', 'create') ||
+    hasPermission(permissions, 'departments', 'create') ||
+    hasPermission(permissions, 'teams', 'create');
+
+  const [selected, setSelected] = useState<SelectedUnit>(null);
   const [addMemberId, setAddMemberId] = useState('');
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [createKind, setCreateKind] = useState<OrgUnitKind | null>(null);
+  const [formName, setFormName] = useState('');
+  const [formDesc, setFormDesc] = useState('');
+  const [formStartDate, setFormStartDate] = useState('');
+  const [formEndDate, setFormEndDate] = useState('');
+  const [formDeptId, setFormDeptId] = useState('');
 
-  const selectedGroup = groups.find((g) => g.id === selectedId);
-  const selectedTeam = teams.find((t) => t.id === selectedId);
-  const selectedProgram = programs.find((p) => p.id === selectedId);
-  const selectedDept = departments.find((d) => d.id === selectedId);
+  const deptsQuery = useQuery({
+    queryKey: queryKeys.departments({ pageSize: 100 }),
+    queryFn: () => orgApi.listDepartments({ page: 1, pageSize: 100 }),
+  });
+  const teamsQuery = useQuery({
+    queryKey: queryKeys.teams({ pageSize: 100 }),
+    queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
+  });
+  const groupsQuery = useQuery({
+    queryKey: queryKeys.groups({ pageSize: 100 }),
+    queryFn: () => orgApi.listGroups({ page: 1, pageSize: 100 }),
+  });
+  const programsQuery = useQuery({
+    queryKey: queryKeys.programs({ pageSize: 100 }),
+    queryFn: () => orgApi.listPrograms({ page: 1, pageSize: 100 }),
+  });
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users({ pageSize: 100, status: 'ACTIVE' }),
+    queryFn: () => usersApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+  });
 
-  const memberIds =
-    selectedGroup?.memberIds ??
-    selectedTeam?.memberIds ??
-    selectedProgram?.memberIds ??
-    users.filter((u) => u.departmentId === selectedDept?.id).map((u) => u.id);
+  const departments = deptsQuery.data?.items ?? [];
+  const teams = teamsQuery.data?.items ?? [];
+  const groups = groupsQuery.data?.items ?? [];
+  const programs = programsQuery.data?.items ?? [];
+  const users = usersQuery.data?.items ?? [];
 
-  const unitName =
-    selectedGroup?.name ?? selectedTeam?.name ?? selectedProgram?.name ?? selectedDept?.name ?? 'Organization Unit';
+  const activeUnit: SelectedUnit =
+    selected ??
+    (teams[0]?.id
+      ? { kind: 'teams', id: teams[0].id }
+      : departments[0]?.id
+      ? { kind: 'departments', id: departments[0].id }
+      : null);
+
+  const membersQuery = useQuery({
+    queryKey: activeUnit ? queryKeys.unitMembers(activeUnit.kind, activeUnit.id) : ['org-members', 'none'],
+    queryFn: () => orgApi.listUnitMembers(activeUnit!.kind, activeUnit!.id),
+    enabled: Boolean(activeUnit),
+  });
+
+  const invalidateAllOrg = () => {
+    queryClient.invalidateQueries({ queryKey: ['departments'] });
+    queryClient.invalidateQueries({ queryKey: ['teams'] });
+    queryClient.invalidateQueries({ queryKey: ['groups'] });
+    queryClient.invalidateQueries({ queryKey: ['programs'] });
+    if (activeUnit) {
+      queryClient.invalidateQueries({ queryKey: queryKeys.unitMembers(activeUnit.kind, activeUnit.id) });
+    }
+  };
+
+  const addMemberMutation = useMutation({
+    mutationFn: ({ kind, id, userId }: { kind: OrgUnitKind; id: string; userId: string }) =>
+      orgApi.addUnitMember(kind, id, userId),
+    onSuccess: () => {
+      setAddMemberId('');
+      invalidateAllOrg();
+      pushToast({ kind: 'success', title: 'Member added' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to add member' });
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: ({ kind, id, userId }: { kind: OrgUnitKind; id: string; userId: string }) =>
+      orgApi.removeUnitMember(kind, id, userId),
+    onSuccess: () => {
+      invalidateAllOrg();
+      pushToast({ kind: 'success', title: 'Member removed' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to remove member' });
+    },
+  });
+
+  const createUnitMutation = useMutation({
+    mutationFn: async () => {
+      if (!createKind) return;
+      if (createKind === 'departments') {
+        return orgApi.createDepartment({ name: formName.trim() });
+      }
+      if (createKind === 'teams') {
+        return orgApi.createTeam({
+          name: formName.trim(),
+          description: formDesc.trim() || undefined,
+          departmentId: formDeptId || undefined,
+        });
+      }
+      if (createKind === 'groups') {
+        return orgApi.createGroup({ name: formName.trim(), description: formDesc.trim() || undefined });
+      }
+      return orgApi.createProgram({
+        name: formName.trim(),
+        description: formDesc.trim() || undefined,
+        startDate: formStartDate || undefined,
+        endDate: formEndDate || undefined,
+        status: 'ACTIVE',
+      });
+    },
+    onSuccess: () => {
+      setCreateKind(null);
+      setFormName('');
+      setFormDesc('');
+      setFormStartDate('');
+      setFormEndDate('');
+      setFormDeptId('');
+      invalidateAllOrg();
+      pushToast({ kind: 'success', title: 'Organization unit created' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to create unit' });
+    },
+  });
+
+  const archiveUnitMutation = useMutation({
+    mutationFn: async (unit: { kind: OrgUnitKind; id: string }) => {
+      if (unit.kind === 'departments') return orgApi.updateDepartment(unit.id, { archive: true });
+      if (unit.kind === 'teams') return orgApi.updateTeam(unit.id, { archive: true });
+      if (unit.kind === 'groups') return orgApi.updateGroup(unit.id, { archive: true });
+      return orgApi.updateProgram(unit.id, { archive: true });
+    },
+    onSuccess: () => {
+      setSelected(null);
+      invalidateAllOrg();
+      pushToast({ kind: 'success', title: 'Unit archived' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Unable to archive unit' });
+    },
+  });
+
+  const isLoading = deptsQuery.isLoading || teamsQuery.isLoading || groupsQuery.isLoading || programsQuery.isLoading;
+
+  const selectedEntity = activeUnit
+    ? activeUnit.kind === 'departments'
+      ? departments.find((d) => d.id === activeUnit.id)
+      : activeUnit.kind === 'teams'
+      ? teams.find((t) => t.id === activeUnit.id)
+      : activeUnit.kind === 'groups'
+      ? groups.find((g) => g.id === activeUnit.id)
+      : programs.find((p) => p.id === activeUnit.id)
+    : undefined;
+
+  const currentMembers = membersQuery.data?.items ?? [];
+  const availableToAdd = users.filter((u) => u.id && !currentMembers.some((m) => m.userId === u.id));
 
   return (
     <AppShell breadcrumb={['Administration', 'Organization']}>
-      <div>
-        <h1 className="font-headline text-headline-lg text-on-surface">Organization</h1>
-        <p className="font-body text-body-sm text-text-secondary mt-0.5">
-          Manage departments, teams, groups, and programs across Simbatech Trading PLC (FR-ORG-01 to FR-ORG-07).
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-headline text-headline-lg text-on-surface">Organization</h1>
+          <p className="font-body text-body-sm text-text-secondary mt-0.5">
+            Departments, teams, groups, and programs from the WMP API.
+          </p>
+        </div>
+
+        {canManageOrg && (
+          <div className="flex flex-wrap gap-1.5">
+            {(['departments', 'teams', 'groups', 'programs'] as OrgUnitKind[]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setCreateKind(k)}
+                className="h-9 px-3 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1 capitalize"
+              >
+                <Plus className="w-3.5 h-3.5 text-primary" /> {k.slice(0, -1)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {syncMsg && (
-        <div role="status" className="p-3 rounded border border-success bg-success-tint text-on-success-tint font-label text-label-md">
-          {syncMsg}
-        </div>
-      )}
+      {isLoading ? (
+        <LoadingState message="Loading organization units..." />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+          {/* Left Tree */}
+          <section className="lg:col-span-5 bg-surface border border-border rounded-md p-4 flex flex-col gap-3">
+            <div className="pb-2 border-b border-border flex items-center justify-between">
+              <span className="font-title text-title-sm text-on-surface">Units</span>
+              <span className="font-mono text-mono-sm text-text-secondary tabular-nums">
+                {departments.length} depts · {teams.length} teams
+              </span>
+            </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-        <section className="lg:col-span-5 bg-surface border border-border rounded-md p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between pb-2 border-b border-border">
-            <span className="font-title text-title-sm text-on-surface">Simbatech Trading PLC</span>
-            <span className="font-mono text-mono-sm text-text-secondary">{users.length} users</span>
-          </div>
+            <div>
+              <div className="px-2 pb-1 font-label text-label-sm text-text-muted uppercase">Departments &amp; Teams</div>
+              {departments.length === 0 && teams.length === 0 ? (
+                <p className="px-2 text-body-sm text-text-secondary">No departments or teams yet.</p>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  {departments.map((d) => {
+                    const dTeams = teams.filter((t) => t.departmentId === d.id);
+                    return (
+                      <div key={d.id} className="flex flex-col gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => d.id && setSelected({ kind: 'departments', id: d.id })}
+                          className={`w-full px-2.5 py-2 rounded text-left flex items-center justify-between ${
+                            activeUnit?.kind === 'departments' && activeUnit.id === d.id
+                              ? 'bg-primary-tint text-on-primary-tint'
+                              : 'hover:bg-surface-subtle'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 font-label text-label-md">
+                            <Building2 className="w-4 h-4 text-primary" /> {d.name}
+                          </span>
+                          <span className="font-mono text-label-sm tabular-nums">{d.memberCount ?? 0}</span>
+                        </button>
+                        <div className="pl-6 flex flex-col gap-0.5">
+                          {dTeams.map((tm) => (
+                            <button
+                              key={tm.id}
+                              type="button"
+                              onClick={() => tm.id && setSelected({ kind: 'teams', id: tm.id })}
+                              className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
+                                activeUnit?.kind === 'teams' && activeUnit.id === tm.id
+                                  ? 'bg-primary-tint text-on-primary-tint font-medium'
+                                  : 'hover:bg-surface-subtle'
+                              }`}
+                            >
+                              <span>{tm.name}</span>
+                              <span className="font-mono text-label-sm tabular-nums">{tm.memberCount ?? 0}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
 
-          <div className="flex flex-col gap-1">
-            {departments.map((d) => {
-              const deptTeams = teams.filter((t) => t.departmentId === d.id);
-              return (
-                <div key={d.id} className="flex flex-col gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(d.id)}
-                    className={`w-full px-2.5 py-2 rounded text-left flex items-center justify-between ${
-                      selectedId === d.id ? 'bg-primary-tint text-on-primary-tint' : 'hover:bg-surface-subtle'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 font-label text-label-md">
-                      <Building2 className="w-4 h-4 text-primary" /> {d.name}
-                    </span>
-                  </button>
-                  <div className="pl-6 flex flex-col gap-0.5">
-                    {deptTeams.map((tm) => (
+                  {teams
+                    .filter((t) => !t.departmentId)
+                    .map((tm) => (
                       <button
                         key={tm.id}
                         type="button"
-                        onClick={() => setSelectedId(tm.id)}
+                        onClick={() => tm.id && setSelected({ kind: 'teams', id: tm.id })}
                         className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
-                          selectedId === tm.id ? 'bg-primary-tint text-on-primary-tint font-medium' : 'hover:bg-surface-subtle'
+                          activeUnit?.kind === 'teams' && activeUnit.id === tm.id
+                            ? 'bg-primary-tint text-on-primary-tint font-medium'
+                            : 'hover:bg-surface-subtle'
                         }`}
                       >
                         <span>{tm.name}</span>
-                        <span className="font-mono text-label-sm tabular-nums">{tm.memberIds.length}</span>
+                        <span className="font-mono text-label-sm tabular-nums">{tm.memberCount ?? 0}</span>
                       </button>
                     ))}
-                  </div>
                 </div>
-              );
-            })}
-          </div>
+              )}
+            </div>
 
-          <div className="pt-2 border-t border-border">
-            <div className="px-2 pb-1 font-label text-label-sm text-text-muted uppercase">Groups (FR-ORG-06)</div>
-            {groups.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => setSelectedId(g.id)}
-                className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
-                  selectedId === g.id ? 'bg-primary-tint text-on-primary-tint font-medium' : 'hover:bg-surface-subtle'
-                }`}
-              >
-                <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5" /> {g.name}</span>
-                <span className="font-mono text-label-sm tabular-nums">{g.memberIds.length}</span>
-              </button>
-            ))}
-          </div>
+            <div className="pt-2 border-t border-border">
+              <div className="px-2 pb-1 font-label text-label-sm text-text-muted uppercase">Groups</div>
+              {groups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => g.id && setSelected({ kind: 'groups', id: g.id })}
+                  className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
+                    activeUnit?.kind === 'groups' && activeUnit.id === g.id
+                      ? 'bg-primary-tint text-on-primary-tint font-medium'
+                      : 'hover:bg-surface-subtle'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5"><Users className="w-3.5 h-3.5" /> {g.name}</span>
+                  <span className="font-mono text-label-sm tabular-nums">{g.memberCount ?? 0}</span>
+                </button>
+              ))}
+            </div>
 
-          <div className="pt-2 border-t border-border">
-            <div className="px-2 pb-1 font-label text-label-sm text-text-muted uppercase">Programs (FR-ORG-07)</div>
-            {programs.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelectedId(p.id)}
-                className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
-                  selectedId === p.id ? 'bg-primary-tint text-on-primary-tint font-medium' : 'hover:bg-surface-subtle'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 truncate"><Layers className="w-3.5 h-3.5 shrink-0" /> {p.name}</span>
-                <span className="font-mono text-label-sm tabular-nums">{p.memberIds.length}</span>
-              </button>
-            ))}
-          </div>
-        </section>
+            <div className="pt-2 border-t border-border">
+              <div className="px-2 pb-1 font-label text-label-sm text-text-muted uppercase">Programs</div>
+              {programs.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => p.id && setSelected({ kind: 'programs', id: p.id })}
+                  className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-body-sm ${
+                    activeUnit?.kind === 'programs' && activeUnit.id === p.id
+                      ? 'bg-primary-tint text-on-primary-tint font-medium'
+                      : 'hover:bg-surface-subtle'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 truncate"><Layers className="w-3.5 h-3.5 shrink-0" /> {p.name}</span>
+                  <span className="font-mono text-label-sm tabular-nums">{p.memberCount ?? 0}</span>
+                </button>
+              ))}
+            </div>
+          </section>
 
-        <section className="lg:col-span-7 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <div className="border-b border-border pb-3">
-            <h2 className="font-headline text-headline-md text-on-surface">{unitName}</h2>
-            <span className="font-label text-label-sm text-text-secondary">
-              {memberIds.length} member(s) in unit
-            </span>
-          </div>
+          {/* Right Unit Details & Members */}
+          <section className="lg:col-span-7 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
+            {!activeUnit || !selectedEntity ? (
+              <EmptyState title="Select a unit" description="Choose a department, team, group, or program to view its members." />
+            ) : (
+              <>
+                <div className="border-b border-border pb-3 flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-headline text-headline-md text-on-surface">{selectedEntity.name}</h2>
+                    {'description' in selectedEntity && selectedEntity.description && (
+                      <p className="font-body text-body-sm text-text-secondary mt-0.5">{selectedEntity.description}</p>
+                    )}
+                    {activeUnit.kind === 'programs' && 'startDate' in selectedEntity && (
+                      <p className="font-mono text-label-sm text-text-muted mt-1 tabular-nums">
+                        {formatCalendarDate(typeof selectedEntity.startDate === 'string' ? selectedEntity.startDate : undefined)} →{' '}
+                        {formatCalendarDate(typeof (selectedEntity as { endDate?: unknown }).endDate === 'string' ? (selectedEntity as { endDate?: string }).endDate : undefined)}
+                      </p>
+                    )}
+                  </div>
+                  {canManageOrg && (
+                    <button
+                      type="button"
+                      disabled={archiveUnitMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Archive "${selectedEntity.name}"?`)) {
+                          archiveUnitMutation.mutate(activeUnit);
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded border border-border-strong hover:border-danger hover:text-danger font-label text-label-sm inline-flex items-center gap-1"
+                    >
+                      <Archive className="w-3.5 h-3.5" /> Archive
+                    </button>
+                  )}
+                </div>
 
-          {selectedGroup && (
-            <div className="p-3 rounded border border-border bg-surface-subtle flex flex-wrap items-center gap-2">
+                {canManageOrg && (
+                  <div className="p-3 rounded border border-border bg-surface-subtle flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Select member to add"
+                      value={addMemberId}
+                      onChange={(e) => setAddMemberId(e.target.value)}
+                      className="flex-1 h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                    >
+                      <option value="">Add member...</option>
+                      {availableToAdd.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.fullName} ({u.email})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!addMemberId || addMemberMutation.isPending}
+                      onClick={() => {
+                        if (addMemberId) {
+                          addMemberMutation.mutate({ kind: activeUnit.kind, id: activeUnit.id, userId: addMemberId });
+                        }
+                      }}
+                      className="h-9 px-3.5 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-sm inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add
+                    </button>
+                  </div>
+                )}
+
+                {membersQuery.isLoading ? (
+                  <LoadingState message="Loading members..." />
+                ) : currentMembers.length === 0 ? (
+                  <EmptyState title="No members yet" description="Add organization members to this unit." />
+                ) : (
+                  <div className="divide-y divide-border">
+                    {currentMembers.map((m) => (
+                      <div key={m.userId} className="py-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-title text-title-sm text-on-surface">{m.fullName}</div>
+                          <div className="font-body text-body-sm text-text-secondary">
+                            {m.jobTitle || 'Member'} · {m.email}
+                          </div>
+                        </div>
+                        {canManageOrg && m.userId && (
+                          <button
+                            type="button"
+                            disabled={removeMemberMutation.isPending}
+                            onClick={() =>
+                              removeMemberMutation.mutate({
+                                kind: activeUnit.kind,
+                                id: activeUnit.id,
+                                userId: m.userId!,
+                              })
+                            }
+                            aria-label={`Remove ${m.fullName}`}
+                            className="p-1.5 rounded text-text-muted hover:text-danger hover:bg-danger-tint/40"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Create Unit Modal */}
+      {createKind && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface capitalize">
+              Create {createKind.slice(0, -1)}
+            </h2>
+            <input
+              type="text"
+              placeholder="Name"
+              value={formName}
+              onChange={(e) => setFormName(e.target.value)}
+              className="h-9 px-3 rounded border border-border-strong text-body-sm"
+            />
+            {createKind !== 'departments' && (
+              <textarea
+                rows={2}
+                placeholder="Description (optional)"
+                value={formDesc}
+                onChange={(e) => setFormDesc(e.target.value)}
+                className="p-2.5 rounded border border-border-strong text-body-sm"
+              />
+            )}
+            {createKind === 'teams' && (
               <select
-                value={addMemberId}
-                onChange={(e) => setAddMemberId(e.target.value)}
-                className="flex-1 h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                value={formDeptId}
+                onChange={(e) => setFormDeptId(e.target.value)}
+                className="h-9 px-2.5 rounded border border-border-strong text-body-sm"
               >
-                <option value="">Add member to {selectedGroup.name} (syncs late-joiner tasks per AT-03)...</option>
-                {users
-                  .filter((u) => !selectedGroup.memberIds.includes(u.id) && u.role !== 'GUEST')
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName}
-                    </option>
-                  ))}
+                <option value="">No department (cross-department)</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
               </select>
+            )}
+            {createKind === 'programs' && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-label-sm text-text-secondary mb-1">Start Date</label>
+                  <input type="date" value={formStartDate} onChange={(e) => setFormStartDate(e.target.value)} className="w-full h-9 px-2 rounded border border-border-strong text-body-sm" />
+                </div>
+                <div>
+                  <label className="block text-label-sm text-text-secondary mb-1">End Date</label>
+                  <input type="date" value={formEndDate} onChange={(e) => setFormEndDate(e.target.value)} className="w-full h-9 px-2 rounded border border-border-strong text-body-sm" />
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setCreateKind(null)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
               <button
                 type="button"
-                onClick={() => {
-                  if (!addMemberId) return;
-                  addGroupMemberAndSyncTasks(selectedGroup.id, addMemberId);
-                  setSyncMsg('Member added to group and automatically assigned to tasks with "Include later joiners" enabled (AT-03).');
-                  setAddMemberId('');
-                }}
-                className="h-9 px-3 rounded bg-primary text-on-primary font-label text-label-sm inline-flex items-center gap-1"
+                disabled={!formName.trim() || createUnitMutation.isPending}
+                onClick={() => createUnitMutation.mutate()}
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
               >
-                <Plus className="w-3.5 h-3.5" /> Add &amp; Sync
+                {createUnitMutation.isPending ? 'Creating...' : 'Create'}
               </button>
             </div>
-          )}
-
-          <div className="divide-y divide-border">
-            {memberIds.map((uid) => {
-              const u = users.find((x) => x.id === uid);
-              if (!u) return null;
-              return (
-                <div key={uid} className="py-2.5 flex items-center justify-between">
-                  <div>
-                    <div className="font-title text-title-sm text-on-surface">{u.fullName}</div>
-                    <div className="font-body text-body-sm text-text-secondary">{u.jobTitle} · {u.email}</div>
-                  </div>
-                  <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm">{u.role}</span>
-                </div>
-              );
-            })}
           </div>
-        </section>
-      </div>
+        </div>
+      )}
     </AppShell>
   );
 }

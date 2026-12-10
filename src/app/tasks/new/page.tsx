@@ -1,219 +1,387 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { AdvancedAssigneePicker } from '@/components/tasks/AdvancedAssigneePicker';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { AssigneeSource, AssignMode, TaskPriority } from '@/lib/types/wmp';
+import { AdvancedAssigneePicker, type AssigneePickerValue } from '@/components/tasks/AdvancedAssigneePicker';
+import { ApiClientError } from '@/lib/api/client';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { isAssignmentSelectionValid, tasksApi, toAssignTaskInput } from '@/lib/api/tasks';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
 const createTaskSchema = z.object({
-  projectId: z.string().min(1),
-  title: z.string().min(3, 'Task title must be at least 3 characters.'),
-  description: z.string().min(5, 'Add a short description.'),
+  projectId: z.string().min(1, 'Select a project.'),
+  milestoneId: z.string().optional(),
+  title: z.string().trim().min(3, 'Task title must be at least 3 characters.'),
+  description: z.string().trim().optional(),
   priority: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']),
+  status: z.enum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE']),
   startDate: z.string().optional(),
   dueDate: z.string().optional(),
-  estimateHours: z.coerce.number().min(0).max(500).optional(),
-  labelsText: z.string().optional(),
-  skillTagsText: z.string().optional(),
+  estimateHours: z.coerce.number().min(0, 'Estimate cannot be negative.').max(2000).optional(),
 });
 
 type CreateTaskForm = z.infer<typeof createTaskSchema>;
 
-export default function CreateTaskPage() {
+function CreateTaskInner() {
   const router = useRouter();
-  const projects = useWmpStore((s) => s.projects);
-  const createTask = useWmpStore((s) => s.createTask);
+  const searchParams = useSearchParams();
+  const initialProjectId = searchParams.get('projectId') ?? '';
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const [assignState, setAssignState] = useState<{
-    mode: AssignMode;
-    userIds: string[];
-    groupRef?: { type: AssigneeSource; id: string; label: string };
-    includeLateJoiners: boolean;
-  }>({
+  const canCreate = hasPermission(permissions, 'tasks', 'create');
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+    queryFn: () => projectsApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+  });
+
+  const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
+
+  const [assignState, setAssignState] = useState<AssigneePickerValue>({
     mode: 'SELECTED',
-    userIds: ['u-teferi'],
+    userIds: [],
     includeLateJoiners: true,
   });
-  const [assignError, setAssignError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors },
   } = useForm<CreateTaskForm>({
     resolver: zodResolver(createTaskSchema),
     defaultValues: {
-      projectId: projects[0]?.id ?? 'proj-erp',
-      priority: 'HIGH',
-      startDate: '2026-12-01',
-      dueDate: '2026-12-06',
+      projectId: initialProjectId,
+      milestoneId: '',
+      priority: 'MEDIUM',
+      status: 'TODO',
       estimateHours: 8,
     },
   });
 
+  const selectedProjectId = watch('projectId');
+
+  useEffect(() => {
+    if (!selectedProjectId && projects.length > 0) {
+      const preferred =
+        (initialProjectId && projects.find((p) => p.id === initialProjectId)?.id) ||
+        projects[0]?.id ||
+        '';
+      if (preferred) {
+        setValue('projectId', preferred, { shouldValidate: true });
+      }
+    }
+  }, [projects, selectedProjectId, initialProjectId, setValue]);
+
+  const milestonesQuery = useQuery({
+    queryKey: queryKeys.projectMilestones(selectedProjectId || 'none'),
+    queryFn: () => projectsApi.listMilestones(selectedProjectId),
+    enabled: Boolean(selectedProjectId),
+  });
+
+  const milestones = milestonesQuery.data?.items ?? [];
+
+  const createMutation = useMutation({
+    mutationFn: (values: CreateTaskForm) =>
+      tasksApi.create({
+        projectId: values.projectId,
+        milestoneId: values.milestoneId || undefined,
+        title: values.title,
+        description: values.description?.trim() || undefined,
+        priority: values.priority,
+        status: values.status,
+        startDate: values.startDate || undefined,
+        dueDate: values.dueDate || undefined,
+        estimateHours:
+          values.estimateHours !== undefined && !Number.isNaN(values.estimateHours) && values.estimateHours > 0
+            ? values.estimateHours
+            : undefined,
+        assign: toAssignTaskInput(assignState),
+      }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['myTasks'] });
+      pushToast({ kind: 'success', title: `Task ${created.key ?? ''} created` });
+      router.push(`/tasks/${created.id}`);
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiClientError ? err.title : 'Could not create task.');
+    },
+  });
+
+  if (permissions && !canCreate) {
+    return (
+      <AppShell breadcrumb={['Tasks', 'Create task']}>
+        <EmptyState
+          title="Permission required"
+          description="Your role does not allow creating tasks."
+          action={
+            <Link
+              href="/my-tasks"
+              className="h-9 px-4 rounded border border-border-strong bg-surface font-label text-label-md inline-flex items-center"
+            >
+              Back to My Tasks
+            </Link>
+          }
+        />
+      </AppShell>
+    );
+  }
+
   const onSubmit = (values: CreateTaskForm) => {
-    setAssignError(null);
-    if (assignState.userIds.length === 0) {
-      setAssignError('Saving with nobody selected is blocked. Choose at least one person or group (§10.2).');
+    setFormError(null);
+    if (!isAssignmentSelectionValid(assignState)) {
+      setFormError('Saving with nobody selected is blocked. Choose at least one person or group target.');
       return;
     }
     if (values.startDate && values.dueDate && values.dueDate < values.startDate) {
-      setAssignError('Due date must be on or after start date.');
+      setFormError('Due date must be on or after start date.');
       return;
     }
-
-    const created = createTask({
-      projectId: values.projectId,
-      title: values.title,
-      description: values.description,
-      priority: values.priority as TaskPriority,
-      startDate: values.startDate,
-      dueDate: values.dueDate,
-      estimateHours: values.estimateHours,
-      labels: (values.labelsText ?? '')
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean),
-      skillTags: (values.skillTagsText ?? '')
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean),
-      assignMode: assignState.mode,
-      userIds: assignState.userIds,
-      groupRef: assignState.groupRef,
-      includeLateJoiners: assignState.includeLateJoiners,
-    });
-
-    router.push(`/tasks/${created.id}`);
+    if (createMutation.isPending) return;
+    createMutation.mutate(values);
   };
 
   return (
-    <AppShell breadcrumb={['My Tasks', 'Create task']}>
+    <AppShell breadcrumb={['Tasks', 'Create task']}>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <Link href="/my-tasks" className="inline-flex items-center gap-1 font-label text-label-md text-text-secondary hover:text-on-surface mb-1">
+          <Link
+            href={selectedProjectId ? `/projects/${selectedProjectId}/list` : '/my-tasks'}
+            className="inline-flex items-center gap-1 font-label text-label-md text-text-secondary hover:text-on-surface mb-1"
+          >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to tasks
           </Link>
           <h1 className="font-headline text-headline-lg text-on-surface">Create task</h1>
           <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            Assign once to one person, selected people, or an entire team/group/program (FR-TSK-01 to FR-TSK-04).
+            Assign once to one person, selected people, or a team, group, program, role, or project.
           </p>
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-gutter-lg max-w-[960px]">
-        {assignError && (
-          <div role="alert" className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{assignError}</span>
-          </div>
-        )}
-
-        {/* Basic Information */}
-        <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Basic information</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Project</label>
-              <select {...register('projectId')} className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm">
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.key} · {p.name}
-                  </option>
-                ))}
-              </select>
+      {projectsQuery.isLoading ? (
+        <LoadingState message="Loading projects..." />
+      ) : projects.length === 0 ? (
+        <EmptyState
+          title="No active projects available"
+          description="Create or activate a project before creating tasks."
+          action={
+            <Link
+              href="/projects/new"
+              className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center"
+            >
+              Create project
+            </Link>
+          }
+        />
+      ) : (
+        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-gutter-lg max-w-[960px]">
+          {formError && (
+            <div
+              role="alert"
+              className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{formError}</span>
             </div>
-            <div className="md:col-span-2">
-              <label className="block font-label text-label-md text-on-surface mb-1">Task Title</label>
-              <input
-                type="text"
-                {...register('title')}
-                placeholder="e.g., Prepare Odoo procurement UAT checklist"
-                className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+          )}
+
+          {/* Basic Information */}
+          <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
+            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
+              Basic information
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="task-project" className="block font-label text-label-md text-on-surface mb-1">
+                  Project
+                </label>
+                <select
+                  id="task-project"
+                  {...register('projectId')}
+                  className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.key} · {p.name}
+                    </option>
+                  ))}
+                </select>
+                {errors.projectId && <p className="mt-1 text-label-sm text-danger">{errors.projectId.message}</p>}
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="task-title" className="block font-label text-label-md text-on-surface mb-1">
+                  Task Title
+                </label>
+                <input
+                  id="task-title"
+                  type="text"
+                  {...register('title')}
+                  placeholder="e.g., Prepare procurement UAT checklist"
+                  className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+                />
+                {errors.title && <p className="mt-1 text-label-sm text-danger">{errors.title.message}</p>}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="task-desc" className="block font-label text-label-md text-on-surface mb-1">
+                Description
+              </label>
+              <textarea
+                id="task-desc"
+                rows={4}
+                {...register('description')}
+                placeholder="Acceptance criteria, context, and deliverables..."
+                className="w-full p-3 rounded border border-border-strong bg-surface text-body-sm"
               />
-              {errors.title && <p className="mt-1 text-label-sm text-danger">{errors.title.message}</p>}
+              {errors.description && <p className="mt-1 text-label-sm text-danger">{errors.description.message}</p>}
             </div>
+          </section>
+
+          {/* Assignment */}
+          <section className="flex flex-col gap-2">
+            <h2 className="font-title text-title-md text-on-surface">Assignment</h2>
+            <AdvancedAssigneePicker value={assignState} onChange={setAssignState} />
+          </section>
+
+          {/* Scheduling & Organization */}
+          <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
+            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
+              Scheduling &amp; Organization
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div>
+                <label htmlFor="task-status" className="block font-label text-label-md text-on-surface mb-1">
+                  Initial Status
+                </label>
+                <select
+                  id="task-status"
+                  {...register('status')}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  <option value="TODO">To Do</option>
+                  <option value="IN_PROGRESS">In Progress</option>
+                  <option value="BLOCKED">Blocked</option>
+                  <option value="DONE">Done</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="task-priority" className="block font-label text-label-md text-on-surface mb-1">
+                  Priority
+                </label>
+                <select
+                  id="task-priority"
+                  {...register('priority')}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  <option value="CRITICAL">Critical</option>
+                  <option value="HIGH">High</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="LOW">Low</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="task-start" className="block font-label text-label-md text-on-surface mb-1">
+                  Start Date
+                </label>
+                <input
+                  id="task-start"
+                  type="date"
+                  {...register('startDate')}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="task-due" className="block font-label text-label-md text-on-surface mb-1">
+                  Due Date
+                </label>
+                <input
+                  id="task-due"
+                  type="date"
+                  {...register('dueDate')}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+              </div>
+              <div>
+                <label htmlFor="task-estimate" className="block font-label text-label-md text-on-surface mb-1">
+                  Estimate (hours)
+                </label>
+                <input
+                  id="task-estimate"
+                  type="number"
+                  step="0.5"
+                  {...register('estimateHours')}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm tabular-nums"
+                />
+                {errors.estimateHours && (
+                  <p className="mt-1 text-label-sm text-danger">{errors.estimateHours.message}</p>
+                )}
+              </div>
+            </div>
+
+            {milestones.length > 0 && (
+              <div>
+                <label htmlFor="task-milestone" className="block font-label text-label-md text-on-surface mb-1">
+                  Milestone (optional)
+                </label>
+                <select
+                  id="task-milestone"
+                  {...register('milestoneId')}
+                  className="w-full max-w-md h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  <option value="">No milestone</option>
+                  {milestones.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </section>
+
+          <div className="flex items-center justify-end gap-2">
+            <Link
+              href={selectedProjectId ? `/projects/${selectedProjectId}/list` : '/my-tasks'}
+              className="h-9 px-4 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <Plus className="w-4 h-4" />
+              {createMutation.isPending ? 'Creating...' : 'Create task'}
+            </button>
           </div>
-
-          <div>
-            <label className="block font-label text-label-md text-on-surface mb-1">Description (Markdown supported)</label>
-            <textarea
-              rows={4}
-              {...register('description')}
-              placeholder="Acceptance criteria, context, and deliverables..."
-              className="w-full p-3 rounded border border-border-strong bg-surface text-body-sm"
-            />
-            {errors.description && <p className="mt-1 text-label-sm text-danger">{errors.description.message}</p>}
-          </div>
-        </section>
-
-        {/* Assignment */}
-        <section className="flex flex-col gap-2">
-          <h2 className="font-title text-title-md text-on-surface">Assignment (BR-03)</h2>
-          <AdvancedAssigneePicker
-            mode={assignState.mode}
-            selectedUserIds={assignState.userIds}
-            groupRef={assignState.groupRef}
-            includeLateJoiners={assignState.includeLateJoiners}
-            onChange={setAssignState}
-          />
-        </section>
-
-        {/* Scheduling & Organization */}
-        <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Scheduling &amp; Organization</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Priority</label>
-              <select {...register('priority')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                <option value="CRITICAL">Critical</option>
-                <option value="HIGH">High</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="LOW">Low</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Start Date</label>
-              <input type="date" {...register('startDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
-            </div>
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Due Date</label>
-              <input type="date" {...register('dueDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
-            </div>
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Estimate (hours)</label>
-              <input type="number" step="0.5" {...register('estimateHours')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm tabular-nums" />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Labels (comma separated)</label>
-              <input type="text" {...register('labelsText')} placeholder="UI, Procurement, Q4" className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm" />
-            </div>
-            <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Skill Tags (comma separated)</label>
-              <input type="text" {...register('skillTagsText')} placeholder="TypeScript, Python / Odoo" className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm" />
-            </div>
-          </div>
-        </section>
-
-        <div className="flex items-center justify-end gap-2">
-          <Link href="/my-tasks" className="h-9 px-4 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center">
-            Cancel
-          </Link>
-          <button type="submit" className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md inline-flex items-center gap-1.5">
-            <Plus className="w-4 h-4" /> Create task
-          </button>
-        </div>
-      </form>
+        </form>
+      )}
     </AppShell>
+  );
+}
+
+export default function CreateTaskPage() {
+  return (
+    <Suspense fallback={<AppShell breadcrumb={['Tasks', 'Create task']}><LoadingState message="Loading task form..." /></AppShell>}>
+      <CreateTaskInner />
+    </Suspense>
   );
 }

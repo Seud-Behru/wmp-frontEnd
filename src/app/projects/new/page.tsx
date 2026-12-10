@@ -1,58 +1,117 @@
 'use client';
 
-import { ArrowLeft, Plus } from 'lucide-react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 import { AppShell } from '@/components/layout/AppShell';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { ProjectCompletionRule, ProjectVisibility } from '@/lib/types/wmp';
+import { ApiClientError } from '@/lib/api/client';
+import { orgApi } from '@/lib/api/org';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+
+const createProjectSchema = z
+  .object({
+    key: z
+      .string()
+      .min(2, 'Key must be 2–10 characters.')
+      .max(10, 'Key must be 2–10 characters.')
+      .regex(/^[A-Z0-9]+$/, 'Key must be uppercase letters/numbers only.'),
+    name: z.string().min(2, 'Project name is required.'),
+    description: z.string().optional(),
+    categoryId: z.string().optional(),
+    teamId: z.string().optional(),
+    departmentId: z.string().optional(),
+    visibility: z.enum(['PRIVATE', 'TEAM', 'DEPARTMENT', 'COMPANY']),
+    completionRule: z.enum(['ALL_ASSIGNEES_DONE', 'ANY_ASSIGNEE_DONE', 'MANUAL']),
+    status: z.enum(['PLANNED', 'ACTIVE', 'ON_HOLD']),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+  })
+  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, {
+    message: 'End date must be on or after start date.',
+    path: ['endDate'],
+  });
+
+type CreateProjectForm = z.infer<typeof createProjectSchema>;
 
 export default function CreateProjectPage() {
   const router = useRouter();
-  const { user } = useCurrentUser();
-  const teams = useWmpStore((s) => s.teams);
-  const workflows = useWmpStore((s) => s.workflows);
-  const createProject = useWmpStore((s) => s.createProject);
+  const queryClient = useQueryClient();
+  const authUser = useAuthSession((s) => s.user);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+  const [serverError, setServerError] = useState<string | null>(null);
 
-  const [key, setKey] = useState('ODOO');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('Odoo');
-  const [template, setTemplate] = useState('Software Development Project');
-  const [visibility, setVisibility] = useState<ProjectVisibility>('TEAM');
-  const [completionRule, setCompletionRule] = useState<ProjectCompletionRule>('ALL_ASSIGNEES_DONE');
-  const [workflowId, setWorkflowId] = useState(workflows[0]?.id ?? 'wf-standard');
-  const [startDate, setStartDate] = useState('2026-12-01');
-  const [endDate, setEndDate] = useState('2027-01-30');
-  const [estimatedHours, setEstimatedHours] = useState('160');
-  const [noExternalAi, setNoExternalAi] = useState(false);
+  const categoriesQuery = useQuery({
+    queryKey: queryKeys.projectCategories,
+    queryFn: () => projectsApi.listCategories(),
+  });
+  const teamsQuery = useQuery({
+    queryKey: queryKeys.teams({ pageSize: 100 }),
+    queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
+  });
+  const deptsQuery = useQuery({
+    queryKey: queryKeys.departments({ pageSize: 100 }),
+    queryFn: () => orgApi.listDepartments({ page: 1, pageSize: 100 }),
+  });
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !key.trim()) return;
-    const created = createProject({
-      key: key.trim().toUpperCase(),
-      name: name.trim(),
-      description: description.trim() || `Created from ${template} template.`,
-      category,
-      type: template,
-      ownerId: user.id,
-      teamIds: [teams[0]?.id ?? 'team-erp'],
-      members: [{ userId: user.id, projectRole: user.role }],
-      workflowId,
-      completionRule,
-      visibility,
+  const {
+    register,
+    handleSubmit,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useForm<CreateProjectForm>({
+    resolver: zodResolver(createProjectSchema),
+    defaultValues: {
+      key: '',
+      name: '',
+      description: '',
+      categoryId: '',
+      teamId: '',
+      departmentId: '',
+      visibility: 'TEAM',
+      completionRule: 'ALL_ASSIGNEES_DONE',
       status: 'ACTIVE',
-      startDate,
-      endDate,
-      estimatedHours: Number(estimatedHours) || undefined,
-      tags: [category],
-      noExternalAi,
-    });
-    router.push(`/projects/${created.id}`);
-  };
+      startDate: '',
+      endDate: '',
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (vals: CreateProjectForm) =>
+      projectsApi.create({
+        key: vals.key,
+        name: vals.name.trim(),
+        description: vals.description?.trim() || undefined,
+        categoryId: vals.categoryId || undefined,
+        teamId: vals.teamId || undefined,
+        departmentId: vals.departmentId || undefined,
+        ownerId: authUser?.id,
+        visibility: vals.visibility,
+        completionRule: vals.completionRule,
+        status: vals.status,
+        startDate: vals.startDate || undefined,
+        endDate: vals.endDate || undefined,
+      }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      pushToast({ kind: 'success', title: `Created project ${created.key ?? ''}` });
+      router.push(`/projects/${created.id}`);
+    },
+    onError: (err) => {
+      setServerError(err instanceof ApiClientError ? err.title : 'Failed to create project.');
+    },
+  });
+
+  const keyVal = watch('key');
+  const visibilityVal = watch('visibility');
 
   return (
     <AppShell breadcrumb={['Projects', 'Create project']}>
@@ -63,87 +122,119 @@ export default function CreateProjectPage() {
         <h1 className="font-headline text-headline-lg text-on-surface">Create project</h1>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      {serverError && (
+        <div role="alert" className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2 max-w-4xl">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{serverError}</span>
+        </div>
+      )}
+
+      <form
+        onSubmit={handleSubmit((vals) => {
+          if (!createMutation.isPending) {
+            setServerError(null);
+            createMutation.mutate(vals);
+          }
+        })}
+        className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start"
+      >
         <div className="lg:col-span-8 flex flex-col gap-gutter-md">
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Basic information</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Project Key</label>
+                <label htmlFor="prj-key" className="block font-label text-label-md text-on-surface mb-1">Project Key</label>
                 <input
+                  id="prj-key"
                   type="text"
-                  maxLength={8}
-                  value={key}
-                  onChange={(e) => setKey(e.target.value.toUpperCase())}
+                  maxLength={10}
+                  {...register('key')}
+                  onChange={(e) => setValue('key', e.target.value.toUpperCase(), { shouldValidate: true })}
+                  placeholder="ERP"
                   className="w-full h-9 px-3 rounded border border-border-strong bg-surface font-mono text-mono-sm uppercase"
                 />
+                {errors.key && <p className="mt-1 text-label-sm text-danger">{errors.key.message}</p>}
               </div>
               <div className="sm:col-span-2">
-                <label className="block font-label text-label-md text-on-surface mb-1">Project Name</label>
+                <label htmlFor="prj-name" className="block font-label text-label-md text-on-surface mb-1">Project Name</label>
                 <input
+                  id="prj-name"
                   type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., Bahir Dar Branch ERP Rollout"
+                  {...register('name')}
+                  placeholder="e.g., ERP Implementation"
                   className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
                 />
+                {errors.name && <p className="mt-1 text-label-sm text-danger">{errors.name.message}</p>}
               </div>
             </div>
+
             <div>
-              <label className="block font-label text-label-md text-on-surface mb-1">Description</label>
+              <label htmlFor="prj-desc" className="block font-label text-label-md text-on-surface mb-1">Description</label>
               <textarea
+                id="prj-desc"
                 rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                {...register('description')}
                 className="w-full p-3 rounded border border-border-strong bg-surface text-body-sm"
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Category / Track (FR-PRJ-02)</label>
-                <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option>Odoo</option>
-                  <option>Golang</option>
-                  <option>Flutter</option>
-                  <option>Node.js</option>
-                  <option>Full Stack</option>
-                  <option>Operations</option>
+                <label className="block font-label text-label-md text-on-surface mb-1">Category</label>
+                <select {...register('categoryId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                  <option value="">None</option>
+                  {(categoriesQuery.data?.items ?? []).map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Project Template (FR-PRJ-07)</label>
-                <select value={template} onChange={(e) => setTemplate(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option>Software Development Project</option>
-                  <option>ERP Implementation Project</option>
-                  <option>Training Program Project</option>
-                  <option>Internal Operations Project</option>
+                <label className="block font-label text-label-md text-on-surface mb-1">Team</label>
+                <select {...register('teamId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                  <option value="">None</option>
+                  {(teamsQuery.data?.items ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-label text-label-md text-on-surface mb-1">Department</label>
+                <select {...register('departmentId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                  <option value="">None</option>
+                  {(deptsQuery.data?.items ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
                 </select>
               </div>
             </div>
           </section>
 
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Schedule, Workflow &amp; Visibility</h2>
+            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Schedule &amp; Rules</h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
+                <label className="block font-label text-label-md text-on-surface mb-1">Status</label>
+                <select {...register('status')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                  <option value="ACTIVE">Active</option>
+                  <option value="PLANNED">Planned</option>
+                  <option value="ON_HOLD">On Hold</option>
+                </select>
+              </div>
+              <div>
                 <label className="block font-label text-label-md text-on-surface mb-1">Start Date</label>
-                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                <input type="date" {...register('startDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
               </div>
               <div>
                 <label className="block font-label text-label-md text-on-surface mb-1">End Date</label>
-                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
-              </div>
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Effort Budget (hours)</label>
-                <input type="number" value={estimatedHours} onChange={(e) => setEstimatedHours(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm" />
+                <input type="date" {...register('endDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                {errors.endDate && <p className="mt-1 text-label-sm text-danger">{errors.endDate.message}</p>}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Visibility (FR-RBAC-05)</label>
-                <select value={visibility} onChange={(e) => setVisibility(e.target.value as ProjectVisibility)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                <label className="block font-label text-label-md text-on-surface mb-1">Visibility</label>
+                <select {...register('visibility')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
                   <option value="PRIVATE">Private (members only)</option>
                   <option value="TEAM">Team</option>
                   <option value="DEPARTMENT">Department</option>
@@ -151,48 +242,30 @@ export default function CreateProjectPage() {
                 </select>
               </div>
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Workflow</label>
-                <select value={workflowId} onChange={(e) => setWorkflowId(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  {workflows.map((w) => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Task Done Rule (FR-TSK-06)</label>
-                <select value={completionRule} onChange={(e) => setCompletionRule(e.target.value as ProjectCompletionRule)} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                <label className="block font-label text-label-md text-on-surface mb-1">Task Done Rule</label>
+                <select {...register('completionRule')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
                   <option value="ALL_ASSIGNEES_DONE">All assignees done</option>
                   <option value="ANY_ASSIGNEE_DONE">Any assignee done</option>
                   <option value="MANUAL">Manual</option>
                 </select>
               </div>
             </div>
-
-            <label className="flex items-center gap-2 pt-1 font-label text-label-md text-on-surface cursor-pointer">
-              <input
-                type="checkbox"
-                checked={noExternalAi}
-                onChange={(e) => setNoExternalAi(e.target.checked)}
-                className="w-4 h-4 rounded-sm border-border-strong text-primary"
-              />
-              <span>Flag &ldquo;No external AI&rdquo; (FR-AI-19)</span>
-            </label>
           </section>
         </div>
 
         <aside className="lg:col-span-4 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-3">
           <h2 className="font-title text-title-md text-on-surface">Project Summary</h2>
           <div className="text-body-sm text-text-secondary flex flex-col gap-2">
-            <div>Key: <span className="font-mono text-primary">{key || '—'}</span></div>
-            <div>Category: <strong className="text-on-surface">{category}</strong></div>
-            <div>Visibility: <strong className="text-on-surface">{visibility}</strong></div>
-            <div>Template: <strong className="text-on-surface">{template}</strong></div>
+            <div>Key: <span className="font-mono text-primary">{keyVal || '—'}</span></div>
+            <div>Visibility: <strong className="text-on-surface">{visibilityVal}</strong></div>
           </div>
           <button
             type="submit"
-            className="mt-2 h-10 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-lg inline-flex items-center justify-center gap-1.5"
+            disabled={createMutation.isPending}
+            className="mt-2 h-10 rounded bg-primary text-on-primary hover:bg-primary-hover disabled:opacity-60 font-label text-label-lg inline-flex items-center justify-center gap-1.5"
           >
-            <Plus className="w-4 h-4" /> Create project
+            <Plus className="w-4 h-4" />
+            <span>{createMutation.isPending ? 'Creating...' : 'Create project'}</span>
           </button>
         </aside>
       </form>

@@ -1,83 +1,147 @@
 'use client';
 
-import { Flag } from 'lucide-react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Flag, Plus, Tag } from 'lucide-react';
 import Link from 'next/link';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
+import { useState } from 'react';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import { formatWmpDate } from '@/lib/utils/format';
+import { ApiClientError } from '@/lib/api/client';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import { formatCalendarDate } from '@/lib/utils/dates';
 
-const TEMPLATES = [
-  { name: 'Software Development Project', workflow: 'Standard Software & ERP Workflow', milestones: 3, category: 'Full Stack' },
-  { name: 'ERP Implementation Project', workflow: 'Standard Software & ERP Workflow', milestones: 4, category: 'Odoo' },
-  { name: 'Training Program Project', workflow: 'Training Cohort Delivery Workflow', milestones: 3, category: 'Odoo' },
-  { name: 'Internal Operations Project', workflow: 'Standard Software & ERP Workflow', milestones: 2, category: 'Operations' },
-];
+export default function MilestonesAndCategoriesPage() {
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-export default function MilestonesTemplatesPage() {
-  const { user } = useCurrentUser();
-  const milestones = useWmpStore((s) => s.milestones);
-  const projects = useWmpStore((s) => s.projects);
+  const canCreateCategory = hasPermission(permissions, 'projects', 'create');
+  const [catName, setCatName] = useState('');
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects({ page: 1, pageSize: 20 }),
+    queryFn: () => projectsApi.list({ page: 1, pageSize: 20 }),
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: queryKeys.projectCategories,
+    queryFn: () => projectsApi.listCategories(),
+  });
+
+  const projects = projectsQuery.data?.items ?? [];
+
+  const milestoneQueries = useQueries({
+    queries: projects.map((p) => ({
+      queryKey: queryKeys.projectMilestones(p.id!),
+      queryFn: () => projectsApi.listMilestones(p.id!),
+      enabled: Boolean(p.id),
+    })),
+  });
+
+  const createCategoryMutation = useMutation({
+    mutationFn: () => projectsApi.createCategory({ name: catName.trim() }),
+    onSuccess: () => {
+      setCatName('');
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectCategories });
+      pushToast({ kind: 'success', title: 'Category created' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to create category' });
+    },
+  });
+
+  const allMilestones = projects.flatMap((p, idx) =>
+    (milestoneQueries[idx]?.data?.items ?? []).map((m) => ({ ...m, projectName: p.name, projectKey: p.key }))
+  );
+
+  const categories = categoriesQuery.data?.items ?? [];
 
   return (
-    <AppShell breadcrumb={['Milestones & Templates']}>
-      <nav aria-label="Programs and Planning" className="flex items-center gap-1 border-b border-border overflow-x-auto">
-        <Link href="/programs" className="px-3 py-2 font-label text-label-md text-text-secondary hover:text-on-surface">Programs</Link>
-        <Link href="/portfolios" className="px-3 py-2 font-label text-label-md text-text-secondary hover:text-on-surface">Portfolios</Link>
-        <Link href="/milestones" className="px-3 py-2 font-label text-label-md text-primary border-b-2 border-primary">Milestones &amp; Templates</Link>
-      </nav>
-
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-headline text-headline-lg text-on-surface">Milestones &amp; Templates</h1>
-          <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            Track cross-project milestones (FR-PRJ-05) and reusable project templates (FR-PRJ-07).
-          </p>
-        </div>
-        <Link href="/projects/new" className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center">
-          Use template
-        </Link>
+    <AppShell breadcrumb={['Milestones & Categories']}>
+      <div>
+        <h1 className="font-headline text-headline-lg text-on-surface">Milestones &amp; Project Categories</h1>
+        <p className="font-body text-body-sm text-text-secondary mt-0.5">
+          Milestones across your accessible projects and configurable project categories (FR-PRJ-02, FR-PRJ-05).
+        </p>
       </div>
 
+      {/* Milestones */}
       <section className="bg-surface border border-border rounded-md overflow-hidden">
         <div className="px-gutter-lg py-3 border-b border-border">
-          <h2 className="font-title text-title-md text-on-surface">Active Milestones</h2>
+          <h2 className="font-title text-title-md text-on-surface">Active Milestones ({allMilestones.length})</h2>
         </div>
-        <div className="divide-y divide-border">
-          {milestones.map((m) => {
-            const p = projects.find((pr) => pr.id === m.projectId);
-            return (
+        {projectsQuery.isLoading ? (
+          <div className="p-4"><LoadingState message="Loading milestones..." /></div>
+        ) : allMilestones.length === 0 ? (
+          <div className="p-4"><EmptyState title="No milestones yet" description="Open any project Overview page to add milestones." /></div>
+        ) : (
+          <div className="divide-y divide-border">
+            {allMilestones.map((m) => (
               <div key={m.id} className="px-gutter-lg py-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Flag className="w-4 h-4 text-primary" />
+                  <Flag className="w-4 h-4 text-primary shrink-0" />
                   <div>
-                    <div className="font-title text-title-sm text-on-surface">{m.title}</div>
-                    <div className="font-body text-body-sm text-text-secondary">
-                      {p?.name} · Due {formatWmpDate(m.dueDate, user.calendarMode)}
+                    <Link href={`/projects/${m.projectId}`} className="font-title text-title-sm text-on-surface hover:text-primary">
+                      {m.name}
+                    </Link>
+                    <div className="font-body text-body-sm text-text-secondary tabular-nums">
+                      <span className="font-mono text-primary mr-1.5">{m.projectKey}</span>
+                      {m.projectName} · Due {formatCalendarDate(m.dueDate)} · {m.completedTaskCount ?? 0}/{m.taskCount ?? 0} tasks
                     </div>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm">
-                  {m.status.replace('_', ' ')}
+                  {m.status}
                 </span>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
-        {TEMPLATES.map((tpl) => (
-          <div key={tpl.name} className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <h3 className="font-title text-title-md text-on-surface">{tpl.name}</h3>
-              <span className="px-2 py-0.5 rounded bg-primary-tint text-on-primary-tint font-label text-label-sm">{tpl.category}</span>
+      {/* Project Categories */}
+      <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-title text-title-md text-on-surface flex items-center gap-2">
+            <Tag className="w-4 h-4 text-primary" />
+            <span>Project Categories ({categories.length})</span>
+          </h2>
+          {canCreateCategory && (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                placeholder="New category (e.g., Odoo)..."
+                className="h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+              />
+              <button
+                type="button"
+                disabled={!catName.trim() || createCategoryMutation.isPending}
+                onClick={() => createCategoryMutation.mutate()}
+                className="h-9 px-3 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-sm inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add
+              </button>
             </div>
-            <p className="font-body text-body-sm text-text-secondary">
-              Workflow: {tpl.workflow} · {tpl.milestones} preset milestones
-            </p>
+          )}
+        </div>
+
+        {categories.length === 0 ? (
+          <p className="text-body-sm text-text-secondary">No project categories created yet.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <span key={c.id} className="px-3 py-1.5 rounded bg-surface-subtle border border-border font-label text-label-md text-on-surface">
+                {c.name}
+              </span>
+            ))}
           </div>
-        ))}
+        )}
       </section>
     </AppShell>
   );

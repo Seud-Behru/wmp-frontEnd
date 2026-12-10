@@ -1,139 +1,155 @@
 'use client';
 
-import { AlertTriangle, Check, Search, Users, X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Check, Search, Users, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { LoadingState } from '@/components/feedback/States';
 import { AvatarCircle } from '@/components/ui/Badges';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { AssigneeSource, AssignMode } from '@/lib/types/wmp';
+import { orgApi } from '@/lib/api/org';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { rolesApi, usersApi } from '@/lib/api/users';
 
-interface AdvancedAssigneePickerProps {
-  mode: AssignMode;
-  selectedUserIds: string[];
-  groupRef?: { type: AssigneeSource; id: string; label: string };
+export type ApiAssignMode = 'ONE' | 'SELECTED' | 'TEAM' | 'GROUP' | 'PROGRAM' | 'ROLE' | 'PROJECT';
+
+export interface AssigneePickerValue {
+  mode: ApiAssignMode;
+  userId?: string;
+  userIds: string[];
+  targetId?: string;
+  targetLabel?: string;
   includeLateJoiners: boolean;
-  existingHistoryUserIds?: string[]; // FR-TSK-05 warning if removing someone with logs/scores
-  onChange: (next: {
-    mode: AssignMode;
-    userIds: string[];
-    groupRef?: { type: AssigneeSource; id: string; label: string };
-    includeLateJoiners: boolean;
-  }) => void;
+}
+
+function toInitials(name?: string): string {
+  if (!name) return 'U';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function AdvancedAssigneePicker({
-  mode,
-  selectedUserIds,
-  groupRef,
-  includeLateJoiners,
-  existingHistoryUserIds = [],
+  value,
   onChange,
-}: AdvancedAssigneePickerProps) {
-  const users = useWmpStore((s) => s.users);
-  const teams = useWmpStore((s) => s.teams);
-  const groups = useWmpStore((s) => s.groups);
-  const departments = useWmpStore((s) => s.departments);
-  const programs = useWmpStore((s) => s.programs);
-  const projects = useWmpStore((s) => s.projects);
-
-  const activeUsers = useMemo(() => users.filter((u) => u.status === 'ACTIVE' && u.role !== 'GUEST' && u.role !== 'VIEWER'), [users]);
-
+}: {
+  value: AssigneePickerValue;
+  onChange: (next: AssigneePickerValue) => void;
+}) {
   const [search, setSearch] = useState('');
-  const [teamFilter, setTeamFilter] = useState('ALL');
-  const [skillFilter, setSkillFilter] = useState('ALL');
-  const [workloadFilter, setWorkloadFilter] = useState('ALL');
-  const [groupCategory, setGroupCategory] = useState<AssigneeSource>(groupRef?.type ?? 'TEAM');
 
-  const allSkills = useMemo(() => {
-    const s = new Set<string>();
-    activeUsers.forEach((u) => u.skills.forEach((sk) => s.add(sk.name)));
-    return Array.from(s);
-  }, [activeUsers]);
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users({ pageSize: 100, status: 'ACTIVE' }),
+    queryFn: () => usersApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+  });
 
+  const teamsQuery = useQuery({
+    queryKey: queryKeys.teams({ pageSize: 100 }),
+    queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
+  });
+
+  const groupsQuery = useQuery({
+    queryKey: queryKeys.groups({ pageSize: 100 }),
+    queryFn: () => orgApi.listGroups({ page: 1, pageSize: 100 }),
+  });
+
+  const programsQuery = useQuery({
+    queryKey: queryKeys.programs({ pageSize: 100 }),
+    queryFn: () => orgApi.listPrograms({ page: 1, pageSize: 100 }),
+  });
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects({ pageSize: 100 }),
+    queryFn: () => projectsApi.list({ page: 1, pageSize: 100 }),
+  });
+
+  const rolesQuery = useQuery({
+    queryKey: queryKeys.roles,
+    queryFn: () => rolesApi.list(),
+  });
+
+  const users = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data]);
   const filteredUsers = useMemo(() => {
-    return activeUsers.filter((u) => {
-      if (
-        search &&
-        !u.fullName.toLowerCase().includes(search.toLowerCase()) &&
-        !u.jobTitle.toLowerCase().includes(search.toLowerCase()) &&
-        !u.skills.some((sk) => sk.name.toLowerCase().includes(search.toLowerCase()))
-      ) {
-        return false;
-      }
-      if (teamFilter !== 'ALL' && !u.teamIds.includes(teamFilter)) return false;
-      if (skillFilter !== 'ALL' && !u.skills.some((sk) => sk.name === skillFilter)) return false;
-      const pct = u.weeklyCapacityHours > 0 ? u.assignedHoursThisWeek / u.weeklyCapacityHours : 0;
-      if (workloadFilter === 'LIGHT' && pct >= 0.65) return false;
-      if (workloadFilter === 'MODERATE' && (pct < 0.65 || pct > 0.9)) return false;
-      if (workloadFilter === 'HEAVY' && pct <= 0.9) return false;
-      return true;
-    });
-  }, [activeUsers, search, teamFilter, skillFilter, workloadFilter]);
+    const q = search.trim().toLowerCase();
+    if (!q) return users;
+    return users.filter(
+      (u) =>
+        (u.fullName ?? '').toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q) ||
+        (u.jobTitle ?? '').toLowerCase().includes(q)
+    );
+  }, [users, search]);
 
-  const removedWithHistory = existingHistoryUserIds.filter((id) => !selectedUserIds.includes(id));
+  const isGroupMode = !['ONE', 'SELECTED'].includes(value.mode);
+  const topTab: 'ONE' | 'SELECTED' | 'GROUP' =
+    value.mode === 'ONE' ? 'ONE' : value.mode === 'SELECTED' ? 'SELECTED' : 'GROUP';
 
-  const toggleUser = (userId: string) => {
-    if (mode === 'ONE') {
-      onChange({ mode: 'ONE', userIds: [userId], groupRef: undefined, includeLateJoiners: false });
+  const groupKind: Exclude<ApiAssignMode, 'ONE' | 'SELECTED'> = isGroupMode
+    ? (value.mode as Exclude<ApiAssignMode, 'ONE' | 'SELECTED'>)
+    : 'TEAM';
+
+  const groupOptions = useMemo<Array<{ id: string; label: string; count?: number }>>(() => {
+    if (groupKind === 'TEAM') {
+      return (teamsQuery.data?.items ?? []).map((t) => ({
+        id: t.id!,
+        label: t.name ?? 'Team',
+        count: typeof t.memberCount === 'number' ? t.memberCount : undefined,
+      }));
+    }
+    if (groupKind === 'GROUP') {
+      return (groupsQuery.data?.items ?? []).map((g) => ({
+        id: g.id!,
+        label: g.name ?? 'Group',
+        count: typeof g.memberCount === 'number' ? g.memberCount : undefined,
+      }));
+    }
+    if (groupKind === 'PROGRAM') {
+      return (programsQuery.data?.items ?? []).map((p) => ({
+        id: p.id!,
+        label: p.name ?? 'Program',
+        count: typeof p.memberCount === 'number' ? p.memberCount : undefined,
+      }));
+    }
+    if (groupKind === 'PROJECT') {
+      return (projectsQuery.data?.items ?? []).map((p) => ({ id: p.id!, label: `${p.key} · ${p.name}` }));
+    }
+    return (rolesQuery.data?.items ?? []).map((r) => ({ id: r.id!, label: r.name ?? 'Role' }));
+  }, [groupKind, teamsQuery.data, groupsQuery.data, programsQuery.data, projectsQuery.data, rolesQuery.data]);
+
+  const toggleUser = (uid: string) => {
+    if (value.mode === 'ONE') {
+      onChange({
+        mode: 'ONE',
+        userId: uid,
+        userIds: [uid],
+        targetId: undefined,
+        includeLateJoiners: false,
+      });
       return;
     }
-    const exists = selectedUserIds.includes(userId);
-    const nextIds = exists ? selectedUserIds.filter((id) => id !== userId) : [...selectedUserIds, userId];
-    onChange({ mode: 'SELECTED', userIds: nextIds, groupRef: undefined, includeLateJoiners });
-  };
-
-  const selectGroupEntity = (type: AssigneeSource, id: string, label: string, memberIds: string[]) => {
-    const validIds = memberIds.filter((uid) => activeUsers.some((u) => u.id === uid));
+    const exists = value.userIds.includes(uid);
+    const nextIds = exists ? value.userIds.filter((x) => x !== uid) : [...value.userIds, uid];
     onChange({
-      mode: 'GROUP',
-      userIds: validIds,
-      groupRef: { type, id, label },
-      includeLateJoiners,
+      mode: 'SELECTED',
+      userId: undefined,
+      userIds: nextIds,
+      targetId: undefined,
+      includeLateJoiners: false,
     });
   };
-
-  const groupEntities = useMemo(() => {
-    if (groupCategory === 'TEAM') {
-      return teams.map((t) => ({ id: t.id, label: t.name, memberIds: t.memberIds }));
-    }
-    if (groupCategory === 'GROUP') {
-      return groups.map((g) => ({ id: g.id, label: g.name, memberIds: g.memberIds }));
-    }
-    if (groupCategory === 'DEPARTMENT') {
-      return departments.map((d) => ({
-        id: d.id,
-        label: d.name,
-        memberIds: activeUsers.filter((u) => u.departmentId === d.id).map((u) => u.id),
-      }));
-    }
-    if (groupCategory === 'PROGRAM') {
-      return programs.map((p) => ({ id: p.id, label: p.name, memberIds: p.memberIds }));
-    }
-    if (groupCategory === 'PROJECT') {
-      return projects.map((p) => ({
-        id: p.id,
-        label: `${p.key} · ${p.name}`,
-        memberIds: p.members.map((m) => m.userId),
-      }));
-    }
-    return [
-      { id: 'MEMBER', label: 'Role: All Members', memberIds: activeUsers.filter((u) => u.role === 'MEMBER').map((u) => u.id) },
-      { id: 'TEAM_LEAD', label: 'Role: All Team Leads', memberIds: activeUsers.filter((u) => u.role === 'TEAM_LEAD').map((u) => u.id) },
-    ];
-  }, [groupCategory, teams, groups, departments, programs, projects, activeUsers]);
 
   return (
     <div className="border border-border rounded-md bg-surface overflow-hidden">
-      {/* Mode Segmented Bar */}
+      {/* Mode Segmented Header */}
       <div className="px-4 py-3 bg-surface-subtle border-b border-border flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Assignment mode" className="inline-flex rounded border border-border bg-surface p-1">
           {(
             [
               { id: 'ONE', label: 'One person' },
               { id: 'SELECTED', label: 'Selected people' },
-              { id: 'GROUP', label: 'A group' },
+              { id: 'GROUP', label: 'Team / Group' },
             ] as const
           ).map((tab) => {
-            const active = mode === tab.id;
+            const active = topTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -142,29 +158,34 @@ export function AdvancedAssigneePicker({
                 aria-selected={active}
                 onClick={() => {
                   if (tab.id === 'ONE') {
+                    const first = value.userIds[0] ?? value.userId;
                     onChange({
                       mode: 'ONE',
-                      userIds: selectedUserIds.slice(0, 1),
-                      groupRef: undefined,
+                      userId: first,
+                      userIds: first ? [first] : [],
+                      targetId: undefined,
                       includeLateJoiners: false,
                     });
                   } else if (tab.id === 'SELECTED') {
                     onChange({
                       mode: 'SELECTED',
-                      userIds: selectedUserIds,
-                      groupRef: undefined,
-                      includeLateJoiners,
+                      userId: undefined,
+                      userIds: value.userIds,
+                      targetId: undefined,
+                      includeLateJoiners: false,
                     });
                   } else {
                     onChange({
-                      mode: 'GROUP',
-                      userIds: selectedUserIds,
-                      groupRef,
+                      mode: 'TEAM',
+                      userId: undefined,
+                      userIds: [],
+                      targetId: value.targetId,
+                      targetLabel: value.targetLabel,
                       includeLateJoiners: true,
                     });
                   }
                 }}
-                className={`px-3 py-1.5 rounded-sm font-label text-label-md transition-colors duration-state-change ${
+                className={`px-3 py-1.5 rounded-sm font-label text-label-md transition-colors ${
                   active ? 'bg-primary-tint text-on-primary-tint' : 'text-text-secondary hover:text-on-surface'
                 }`}
               >
@@ -175,33 +196,35 @@ export function AdvancedAssigneePicker({
         </div>
 
         <span className="font-label text-label-md text-on-surface tabular-nums">
-          Assigned to {selectedUserIds.length} of {activeUsers.length}
+          {isGroupMode
+            ? value.targetLabel
+              ? `Target: ${value.targetLabel}`
+              : 'No group selected'
+            : `Assigned to ${value.userIds.length} of ${users.length}`}
         </span>
       </div>
 
-      {/* Selected Chips */}
-      {selectedUserIds.length > 0 && (
+      {/* Removable Chips for Selected People */}
+      {!isGroupMode && value.userIds.length > 0 && (
         <div className="px-4 py-2.5 border-b border-border flex flex-wrap items-center gap-1.5">
-          {selectedUserIds.map((uid) => {
+          {value.userIds.map((uid) => {
             const u = users.find((x) => x.id === uid);
-            if (!u) return null;
             return (
               <span
                 key={uid}
-                className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-primary-tint text-on-primary-tint font-label text-label-sm"
               >
-                <span>{u.fullName}</span>
+                <span>{u?.fullName ?? uid.slice(0, 8)}</span>
                 <button
                   type="button"
                   onClick={() =>
                     onChange({
-                      mode,
-                      userIds: selectedUserIds.filter((x) => x !== uid),
-                      groupRef,
-                      includeLateJoiners,
+                      ...value,
+                      userId: undefined,
+                      userIds: value.userIds.filter((x) => x !== uid),
                     })
                   }
-                  aria-label={`Remove ${u.fullName}`}
+                  aria-label={`Remove ${u?.fullName ?? uid}`}
                   className="rounded-full p-0.5 hover:bg-primary/15"
                 >
                   <X className="w-3 h-3" />
@@ -212,36 +235,33 @@ export function AdvancedAssigneePicker({
         </div>
       )}
 
-      {/* Removal history warning (FR-TSK-05) */}
-      {removedWithHistory.length > 0 && (
-        <div className="px-4 py-2 bg-warning-tint border-b border-warning text-on-warning-tint font-label text-label-sm flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>
-            Removing {removedWithHistory.length} assignee(s) with existing work logs or evaluations will mark their assignment as{' '}
-            <strong>Withdrawn</strong> and preserve history.
-          </span>
-        </div>
-      )}
-
-      {mode === 'GROUP' ? (
+      {isGroupMode ? (
         <div className="p-4 flex flex-col gap-3">
           <div className="flex flex-wrap gap-1.5">
             {(
               [
                 { id: 'TEAM', label: 'Team' },
-                { id: 'PROJECT', label: 'Project' },
-                { id: 'DEPARTMENT', label: 'Department' },
                 { id: 'GROUP', label: 'Group' },
                 { id: 'PROGRAM', label: 'Program' },
+                { id: 'PROJECT', label: 'Project' },
                 { id: 'ROLE', label: 'Role' },
               ] as const
             ).map((cat) => (
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => setGroupCategory(cat.id)}
+                onClick={() =>
+                  onChange({
+                    mode: cat.id,
+                    userId: undefined,
+                    userIds: [],
+                    targetId: undefined,
+                    targetLabel: undefined,
+                    includeLateJoiners: value.includeLateJoiners,
+                  })
+                }
                 className={`px-2.5 py-1 rounded font-label text-label-sm ${
-                  groupCategory === cat.id
+                  groupKind === cat.id
                     ? 'bg-primary-tint text-on-primary-tint'
                     : 'bg-surface-subtle text-text-secondary hover:text-on-surface'
                 }`}
@@ -251,113 +271,80 @@ export function AdvancedAssigneePicker({
             ))}
           </div>
 
-          <div className="border border-border rounded divide-y divide-border">
-            {groupEntities.map((ent) => {
-              const isSelected = groupRef?.id === ent.id && groupRef?.type === groupCategory;
-              return (
-                <button
-                  key={ent.id}
-                  type="button"
-                  onClick={() => selectGroupEntity(groupCategory, ent.id, ent.label, ent.memberIds)}
-                  className={`w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-surface-subtle ${
-                    isSelected ? 'bg-primary-tint/50' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Users className="w-4 h-4 text-primary" />
-                    <div>
-                      <div className="font-title text-title-sm text-on-surface">{ent.label}</div>
-                      <div className="font-body text-body-sm text-text-secondary tabular-nums">
-                        Resolves to {ent.memberIds.length} individual assignee record(s) (BR-03)
-                      </div>
+          <div className="border border-border rounded divide-y divide-border max-h-60 overflow-y-auto">
+            {groupOptions.length === 0 ? (
+              <p className="p-3 text-body-sm text-text-secondary">No items available for this group type.</p>
+            ) : (
+              groupOptions.map((opt) => {
+                const selected = value.targetId === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        mode: groupKind,
+                        userId: undefined,
+                        userIds: [],
+                        targetId: opt.id,
+                        targetLabel: opt.label,
+                        includeLateJoiners: value.includeLateJoiners,
+                      })
+                    }
+                    className={`w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-surface-subtle ${
+                      selected ? 'bg-primary-tint/40' : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-primary" />
+                      <span className="font-title text-title-sm text-on-surface">{opt.label}</span>
+                      {opt.count !== undefined && (
+                        <span className="font-mono text-label-sm text-text-secondary tabular-nums">
+                          ({opt.count} members)
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  {isSelected && <Check className="w-4 h-4 text-primary" />}
-                </button>
-              );
-            })}
+                    {selected && <Check className="w-4 h-4 text-primary" />}
+                  </button>
+                );
+              })
+            )}
           </div>
 
           <label className="flex items-center gap-2 pt-1 font-label text-label-md text-on-surface cursor-pointer">
             <input
               type="checkbox"
-              checked={includeLateJoiners}
-              onChange={(e) =>
-                onChange({
-                  mode,
-                  userIds: selectedUserIds,
-                  groupRef,
-                  includeLateJoiners: e.target.checked,
-                })
-              }
+              checked={value.includeLateJoiners}
+              onChange={(e) => onChange({ ...value, includeLateJoiners: e.target.checked })}
               className="w-4 h-4 rounded-sm border-border-strong text-primary"
             />
-            <span>Include later joiners automatically (FR-TSK-04, default on)</span>
+            <span>Include later joiners automatically (FR-TSK-04)</span>
           </label>
         </div>
       ) : (
         <div className="p-4 flex flex-col gap-3">
-          {/* Search & Filters */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, role, or skill..."
-                className="w-full h-9 pl-9 pr-3 rounded border border-border-strong bg-surface text-body-sm"
-              />
-            </div>
-            <select
-              aria-label="Filter by team"
-              value={teamFilter}
-              onChange={(e) => setTeamFilter(e.target.value)}
-              className="h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
-            >
-              <option value="ALL">All teams</option>
-              {teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by skill"
-              value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value)}
-              className="h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
-            >
-              <option value="ALL">All skills</option>
-              {allSkills.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by workload"
-              value={workloadFilter}
-              onChange={(e) => setWorkloadFilter(e.target.value)}
-              className="h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
-            >
-              <option value="ALL">Any workload</option>
-              <option value="LIGHT">Light (&lt;65%)</option>
-              <option value="MODERATE">Moderate (65–90%)</option>
-              <option value="HEAVY">Overloaded (&gt;90%)</option>
-            </select>
+          <div className="relative">
+            <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search people by name, email, or job title..."
+              className="w-full h-9 pl-9 pr-3 rounded border border-border-strong bg-surface text-body-sm"
+            />
           </div>
 
-          {mode === 'SELECTED' && (
+          {value.mode === 'SELECTED' && (
             <div className="flex items-center justify-between text-label-sm">
               <button
                 type="button"
                 onClick={() =>
                   onChange({
                     mode: 'SELECTED',
-                    userIds: Array.from(new Set([...selectedUserIds, ...filteredUsers.map((u) => u.id)])),
-                    groupRef: undefined,
-                    includeLateJoiners,
+                    userId: undefined,
+                    userIds: Array.from(new Set([...value.userIds, ...filteredUsers.map((u) => u.id!).filter(Boolean)])),
+                    targetId: undefined,
+                    includeLateJoiners: false,
                   })
                 }
                 className="text-primary font-label text-label-md hover:underline"
@@ -366,7 +353,15 @@ export function AdvancedAssigneePicker({
               </button>
               <button
                 type="button"
-                onClick={() => onChange({ mode: 'SELECTED', userIds: [], groupRef: undefined, includeLateJoiners })}
+                onClick={() =>
+                  onChange({
+                    mode: 'SELECTED',
+                    userId: undefined,
+                    userIds: [],
+                    targetId: undefined,
+                    includeLateJoiners: false,
+                  })
+                }
                 className="text-text-secondary font-label text-label-md hover:text-on-surface"
               >
                 Clear selection
@@ -374,45 +369,37 @@ export function AdvancedAssigneePicker({
             </div>
           )}
 
-          <div className="border border-border rounded divide-y divide-border max-h-[280px] overflow-y-auto">
-            {filteredUsers.map((u) => {
-              const checked = selectedUserIds.includes(u.id);
-              const pct = u.weeklyCapacityHours > 0 ? Math.min(100, Math.round((u.assignedHoursThisWeek / u.weeklyCapacityHours) * 100)) : 0;
-              const barColor = pct >= 100 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : 'bg-success';
-              return (
-                <label
-                  key={u.id}
-                  className="px-3 py-2.5 flex items-center justify-between gap-3 hover:bg-surface-subtle cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
+          {usersQuery.isLoading ? (
+            <LoadingState message="Loading people..." />
+          ) : (
+            <div className="border border-border rounded divide-y divide-border max-h-[260px] overflow-y-auto">
+              {filteredUsers.map((u) => {
+                if (!u.id) return null;
+                const checked = value.userIds.includes(u.id);
+                return (
+                  <label
+                    key={u.id}
+                    className="px-3 py-2.5 flex items-center gap-3 hover:bg-surface-subtle cursor-pointer"
+                  >
                     <input
-                      type={mode === 'ONE' ? 'radio' : 'checkbox'}
+                      type={value.mode === 'ONE' ? 'radio' : 'checkbox'}
                       name="wmp-assignee-pick"
                       checked={checked}
-                      onChange={() => toggleUser(u.id)}
+                      onChange={() => toggleUser(u.id!)}
                       className="w-4 h-4 border-border-strong text-primary"
                     />
-                    <AvatarCircle initials={u.initials} highlight={checked} />
+                    <AvatarCircle initials={toInitials(u.fullName)} highlight={checked} size="sm" />
                     <div className="min-w-0">
                       <span className="font-title text-title-sm text-on-surface block truncate">{u.fullName}</span>
                       <span className="font-body text-body-sm text-text-secondary block truncate">
-                        {u.jobTitle} · {u.skills.map((s) => s.name).join(', ') || 'General'}
+                        {u.jobTitle || 'Team Member'} · {u.email}
                       </span>
                     </div>
-                  </div>
-
-                  <div className="w-32 shrink-0 text-right">
-                    <span className="font-label text-label-sm text-text-secondary tabular-nums block">
-                      {u.assignedHoursThisWeek} of {u.weeklyCapacityHours}h
-                    </span>
-                    <div className="w-full h-1.5 bg-surface-subtle rounded-full mt-1 overflow-hidden">
-                      <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

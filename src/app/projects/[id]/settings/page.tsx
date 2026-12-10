@@ -1,75 +1,250 @@
 'use client';
 
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Trash2 } from 'lucide-react';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { ProjectTabsHeader } from '@/components/projects/ProjectTabsHeader';
 import { AvatarCircle } from '@/components/ui/Badges';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { ProjectCompletionRule, ProjectVisibility, RoleCode } from '@/lib/types/wmp';
+import { ApiClientError } from '@/lib/api/client';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { rolesApi, usersApi } from '@/lib/api/users';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+
+function toInitials(name?: string): string {
+  if (!name) return 'U';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export default function ProjectMembersSettingsPage() {
   const params = useParams<{ id: string }>();
-  const projects = useWmpStore((s) => s.projects);
-  const users = useWmpStore((s) => s.users);
-  const updateProject = useWmpStore((s) => s.updateProject);
-  const project = projects.find((p) => p.id === params.id);
-  const [newMemberId, setNewMemberId] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState<RoleCode>('MEMBER');
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  if (!project) {
+  const canUpdateProject = hasPermission(permissions, 'projects', 'update');
+
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [visibility, setVisibility] = useState('TEAM');
+  const [completionRule, setCompletionRule] = useState('ALL_ASSIGNEES_DONE');
+  const [status, setStatus] = useState('ACTIVE');
+  const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [newMemberId, setNewMemberId] = useState('');
+  const [newRoleId, setNewRoleId] = useState('');
+
+  const projectQuery = useQuery({
+    queryKey: queryKeys.project(params.id),
+    queryFn: () => projectsApi.getById(params.id),
+    enabled: Boolean(params.id),
+  });
+  const membersQuery = useQuery({
+    queryKey: queryKeys.projectMembers(params.id),
+    queryFn: () => projectsApi.listMembers(params.id),
+    enabled: Boolean(params.id),
+  });
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users({ pageSize: 100, status: 'ACTIVE' }),
+    queryFn: () => usersApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+    enabled: canUpdateProject,
+  });
+  const rolesQuery = useQuery({
+    queryKey: queryKeys.roles,
+    queryFn: () => rolesApi.list(),
+    enabled: canUpdateProject,
+  });
+
+  useEffect(() => {
+    const p = projectQuery.data;
+    if (p) {
+      setName(p.name ?? '');
+      setDescription(p.description ?? '');
+      setVisibility(p.visibility ?? 'TEAM');
+      setCompletionRule(p.completionRule ?? 'ALL_ASSIGNEES_DONE');
+      setStatus(p.status ?? 'ACTIVE');
+    }
+  }, [projectQuery.data]);
+
+  const updateProjectMutation = useMutation({
+    mutationFn: () =>
+      projectsApi.update(params.id, {
+        name: name.trim(),
+        description: description.trim() || undefined,
+        visibility,
+        completionRule,
+        status,
+        version: projectQuery.data?.version,
+      }),
+    onSuccess: (updated) => {
+      setConflictMsg(null);
+      queryClient.setQueryData(queryKeys.project(params.id), updated);
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      pushToast({ kind: 'success', title: 'Project settings updated' });
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.status === 409) {
+        setConflictMsg('This was changed by someone else. Reload?');
+        return;
+      }
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to update project' });
+    },
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: () => projectsApi.archiveOrDelete(params.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      pushToast({ kind: 'success', title: 'Project archived' });
+      router.push('/projects');
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to archive project' });
+    },
+  });
+
+  const addMemberMutation = useMutation({
+    mutationFn: () =>
+      projectsApi.addMember(params.id, {
+        userId: newMemberId,
+        roleId: newRoleId || undefined,
+      }),
+    onSuccess: () => {
+      setNewMemberId('');
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers(params.id) });
+      pushToast({ kind: 'success', title: 'Member added to project' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to add member' });
+    },
+  });
+
+  const updateMemberMutation = useMutation({
+    mutationFn: ({ userId, roleId }: { userId: string; roleId: string }) =>
+      projectsApi.updateMember(params.id, userId, { roleId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers(params.id) });
+      pushToast({ kind: 'success', title: 'Member role updated' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to update member role' });
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: (userId: string) => projectsApi.removeMember(params.id, userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers(params.id) });
+      pushToast({ kind: 'success', title: 'Member removed' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to remove member' });
+    },
+  });
+
+  if (projectQuery.isLoading) {
     return (
       <AppShell breadcrumb={['Projects', 'Settings']}>
-        <p className="text-body-md text-text-secondary">Project not found.</p>
+        <LoadingState message="Loading project settings..." />
       </AppShell>
     );
   }
 
-  const nonMembers = users.filter((u) => !project.members.some((m) => m.userId === u.id));
+  if (projectQuery.isError || !projectQuery.data) {
+    return (
+      <AppShell breadcrumb={['Projects', 'Settings']}>
+        <div role="alert" className="p-4 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md">
+          {projectQuery.error instanceof ApiClientError ? projectQuery.error.title : 'Project not found.'}
+        </div>
+      </AppShell>
+    );
+  }
+
+  const project = projectQuery.data;
+  const members = membersQuery.data?.items ?? [];
+  const roles = rolesQuery.data?.items ?? [];
+  const nonMembers = (usersQuery.data?.items ?? []).filter(
+    (u) => u.id && !members.some((m) => m.userId === u.id)
+  );
 
   return (
-    <AppShell breadcrumb={['Projects', project.name, 'Settings']}>
+    <AppShell breadcrumb={['Projects', project.name ?? 'Project', 'Settings']}>
       <ProjectTabsHeader project={project} />
+
+      {conflictMsg && (
+        <div role="alert" className="p-3 rounded border border-warning bg-warning-tint text-on-warning-tint flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-2 font-label text-label-md">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {conflictMsg}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setConflictMsg(null);
+              projectQuery.refetch();
+            }}
+            className="h-8 px-3 rounded bg-surface border border-warning font-label text-label-sm text-on-surface"
+          >
+            Reload
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
         <section className="lg:col-span-7 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface">Project Members &amp; Per-Project Roles (FR-RBAC-03)</h2>
+          <h2 className="font-title text-title-md text-on-surface">Project Members ({members.length})</h2>
           <div className="divide-y divide-border">
-            {project.members.map((m) => {
-              const u = users.find((x) => x.id === m.userId);
-              return (
-                <div key={m.userId} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <AvatarCircle initials={u?.initials ?? 'U'} />
-                    <div className="min-w-0">
-                      <div className="font-title text-title-sm text-on-surface truncate">{u?.fullName}</div>
-                      <div className="font-body text-body-sm text-text-secondary truncate">{u?.email}</div>
-                    </div>
+            {members.map((m) => (
+              <div key={m.userId} className="py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AvatarCircle initials={toInitials(m.fullName)} />
+                  <div className="min-w-0">
+                    <div className="font-title text-title-sm text-on-surface truncate">{m.fullName}</div>
+                    <div className="font-body text-body-sm text-text-secondary truncate">{m.email}</div>
                   </div>
-                  <select
-                    value={m.projectRole}
-                    onChange={(e) =>
-                      updateProject(project.id, {
-                        members: project.members.map((x) =>
-                          x.userId === m.userId ? { ...x, projectRole: e.target.value as RoleCode } : x
-                        ),
-                      })
-                    }
-                    className="h-8 px-2 rounded border border-border-strong bg-surface text-label-sm"
-                  >
-                    <option value="OWNER">Owner</option>
-                    <option value="MANAGER">Manager</option>
-                    <option value="TEAM_LEAD">Team Lead</option>
-                    <option value="MEMBER">Member</option>
-                    <option value="GUEST">Guest</option>
-                    <option value="VIEWER">Viewer</option>
-                  </select>
                 </div>
-              );
-            })}
+                <div className="flex items-center gap-2">
+                  {canUpdateProject && roles.length > 0 ? (
+                    <select
+                      aria-label={`Role for ${m.fullName}`}
+                      value={m.roleId ?? ''}
+                      onChange={(e) =>
+                        m.userId && updateMemberMutation.mutate({ userId: m.userId, roleId: e.target.value })
+                      }
+                      className="h-8 px-2 rounded border border-border-strong bg-surface text-label-sm"
+                    >
+                      {roles.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="font-label text-label-sm text-text-secondary">{m.roleName}</span>
+                  )}
+                  {canUpdateProject && m.userId && (
+                    <button
+                      type="button"
+                      onClick={() => removeMemberMutation.mutate(m.userId!)}
+                      aria-label={`Remove ${m.fullName}`}
+                      className="p-1.5 rounded text-text-muted hover:text-danger"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
 
-          {nonMembers.length > 0 && (
+          {canUpdateProject && nonMembers.length > 0 && (
             <div className="pt-3 border-t border-border flex flex-wrap items-center gap-2">
               <select
                 value={newMemberId}
@@ -79,29 +254,27 @@ export default function ProjectMembersSettingsPage() {
                 <option value="">Add member to project...</option>
                 {nonMembers.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.fullName} ({u.role})
+                    {u.fullName} ({u.email})
                   </option>
                 ))}
               </select>
               <select
-                value={newMemberRole}
-                onChange={(e) => setNewMemberRole(e.target.value as RoleCode)}
+                value={newRoleId}
+                onChange={(e) => setNewRoleId(e.target.value)}
                 className="h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
               >
-                <option value="MEMBER">Member</option>
-                <option value="TEAM_LEAD">Team Lead</option>
-                <option value="GUEST">Guest</option>
+                <option value="">Default role</option>
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
-                onClick={() => {
-                  if (!newMemberId) return;
-                  updateProject(project.id, {
-                    members: [...project.members, { userId: newMemberId, projectRole: newMemberRole }],
-                  });
-                  setNewMemberId('');
-                }}
-                className="h-9 px-3.5 rounded bg-primary text-on-primary font-label text-label-md"
+                disabled={!newMemberId || addMemberMutation.isPending}
+                onClick={() => addMemberMutation.mutate()}
+                className="h-9 px-3.5 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
               >
                 Add
               </button>
@@ -110,14 +283,18 @@ export default function ProjectMembersSettingsPage() {
         </section>
 
         <section className="lg:col-span-5 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface">Access, Completion &amp; Governance</h2>
+          <h2 className="font-title text-title-md text-on-surface">Settings &amp; Visibility</h2>
           <div>
-            <label className="block font-label text-label-md text-on-surface mb-1">Visibility Level (FR-RBAC-05)</label>
-            <select
-              value={project.visibility}
-              onChange={(e) => updateProject(project.id, { visibility: e.target.value as ProjectVisibility })}
-              className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
-            >
+            <label className="block font-label text-label-md text-on-surface mb-1">Project Name</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} disabled={!canUpdateProject} className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle" />
+          </div>
+          <div>
+            <label className="block font-label text-label-md text-on-surface mb-1">Description</label>
+            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!canUpdateProject} className="w-full p-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle" />
+          </div>
+          <div>
+            <label className="block font-label text-label-md text-on-surface mb-1">Visibility</label>
+            <select value={visibility} onChange={(e) => setVisibility(e.target.value)} disabled={!canUpdateProject} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
               <option value="PRIVATE">Private (members only)</option>
               <option value="TEAM">Team</option>
               <option value="DEPARTMENT">Department</option>
@@ -125,35 +302,47 @@ export default function ProjectMembersSettingsPage() {
             </select>
           </div>
           <div>
-            <label className="block font-label text-label-md text-on-surface mb-1">Task Overall Status Rule (FR-TSK-06)</label>
-            <select
-              value={project.completionRule}
-              onChange={(e) => updateProject(project.id, { completionRule: e.target.value as ProjectCompletionRule })}
-              className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
-            >
-              <option value="ALL_ASSIGNEES_DONE">Done when all assignees are done</option>
-              <option value="ANY_ASSIGNEE_DONE">Done when any assignee is done</option>
+            <label className="block font-label text-label-md text-on-surface mb-1">Task Completion Rule</label>
+            <select value={completionRule} onChange={(e) => setCompletionRule(e.target.value)} disabled={!canUpdateProject} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+              <option value="ALL_ASSIGNEES_DONE">All assignees done</option>
+              <option value="ANY_ASSIGNEE_DONE">Any assignee done</option>
               <option value="MANUAL">Manual</option>
             </select>
           </div>
-          <label className="flex items-center gap-2 font-label text-label-md text-on-surface cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(project.noExternalAi)}
-              onChange={(e) => updateProject(project.id, { noExternalAi: e.target.checked })}
-              className="w-4 h-4 rounded-sm border-border-strong text-primary"
-            />
-            <span>No external AI (FR-AI-19)</span>
-          </label>
-          <div className="pt-3 border-t border-border">
-            <button
-              type="button"
-              onClick={() => updateProject(project.id, { status: project.status === 'ARCHIVED' ? 'ACTIVE' : 'ARCHIVED' })}
-              className="h-9 px-3.5 rounded border border-danger text-danger hover:bg-danger-tint font-label text-label-md"
-            >
-              {project.status === 'ARCHIVED' ? 'Restore Project' : 'Archive Project (FR-PRJ-10)'}
-            </button>
+          <div>
+            <label className="block font-label text-label-md text-on-surface mb-1">Status</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)} disabled={!canUpdateProject} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+              <option value="PLANNED">Planned</option>
+              <option value="ACTIVE">Active</option>
+              <option value="ON_HOLD">On Hold</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
           </div>
+
+          {canUpdateProject && (
+            <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={archiveMutation.isPending}
+                onClick={() => {
+                  if (window.confirm(`Archive project "${project.name}"?`)) {
+                    archiveMutation.mutate();
+                  }
+                }}
+                className="h-9 px-3 rounded border border-danger text-danger hover:bg-danger-tint font-label text-label-sm"
+              >
+                Archive Project
+              </button>
+              <button
+                type="button"
+                disabled={updateProjectMutation.isPending}
+                onClick={() => updateProjectMutation.mutate()}
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
+              >
+                {updateProjectMutation.isPending ? 'Saving...' : 'Save changes'}
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </AppShell>

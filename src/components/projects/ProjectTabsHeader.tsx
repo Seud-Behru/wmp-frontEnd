@@ -1,32 +1,34 @@
 'use client';
 
-import { Archive, Calendar, CheckSquare, Columns3, GanttChart, Grid3X3, LayoutList, Settings, Sparkles } from 'lucide-react';
+import { Archive, Calendar, CheckSquare, Columns3, GanttChart, Grid3X3, LayoutList, Settings } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
-import { HealthBadge } from '@/components/ui/Badges';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { Project } from '@/lib/types/wmp';
-import { computeProjectHealth } from '@/lib/utils/format';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 
-export function ProjectTabsHeader({ project }: { project: Project }) {
+export interface ProjectHeaderSummary {
+  id?: string;
+  key?: string;
+  name?: string;
+  status?: string;
+  archivedAt?: string;
+  categoryName?: string;
+}
+
+export function ProjectTabsHeader({ project }: { project: ProjectHeaderSummary }) {
   const pathname = usePathname();
-  const tasks = useWmpStore((s) => s.tasks);
-  const featureFlags = useWmpStore((s) => s.featureFlags);
-  const setAiDrawerOpen = useWmpStore((s) => s.setAiDrawerOpen);
-  const { user } = useCurrentUser();
-
-  const pTasks = tasks.filter((t) => t.projectId === project.id && !t.archived);
-  const health = computeProjectHealth(pTasks, project.healthOverride);
+  const permissions = useAuthSession((s) => s.permissions);
+  const canCreateTask = hasPermission(permissions, 'tasks', 'create');
+  const projectId = project.id ?? '';
 
   const tabs = [
-    { href: `/projects/${project.id}`, label: 'Overview', icon: LayoutList },
-    { href: `/projects/${project.id}/board`, label: 'Board', icon: Columns3 },
-    { href: `/projects/${project.id}/list`, label: 'List', icon: CheckSquare },
-    { href: `/projects/${project.id}/calendar`, label: 'Calendar', icon: Calendar },
-    { href: `/projects/${project.id}/timeline`, label: 'Timeline', icon: GanttChart },
-    { href: `/projects/${project.id}/matrix`, label: 'Matrix', icon: Grid3X3 },
-    { href: `/projects/${project.id}/settings`, label: 'Members & Settings', icon: Settings },
+    { href: `/projects/${projectId}`, label: 'Overview', icon: LayoutList },
+    { href: `/projects/${projectId}/board`, label: 'Board', icon: Columns3 },
+    { href: `/projects/${projectId}/list`, label: 'List', icon: CheckSquare },
+    { href: `/projects/${projectId}/calendar`, label: 'Calendar', icon: Calendar },
+    { href: `/projects/${projectId}/timeline`, label: 'Timeline', icon: GanttChart },
+    { href: `/projects/${projectId}/matrix`, label: 'Matrix', icon: Grid3X3 },
+    { href: `/projects/${projectId}/settings`, label: 'Members & Settings', icon: Settings },
   ];
 
   return (
@@ -35,13 +37,19 @@ export function ProjectTabsHeader({ project }: { project: Project }) {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-mono-sm px-2 py-0.5 rounded bg-surface-subtle border border-border text-text-secondary">
-              {project.key}
+              {project.key ?? 'PRJ'}
             </span>
-            <span className="font-label text-label-sm px-2 py-0.5 rounded bg-primary-tint text-on-primary-tint">
-              {project.category}
-            </span>
-            <HealthBadge health={health} />
-            {project.status === 'ARCHIVED' && (
+            {project.categoryName && (
+              <span className="font-label text-label-sm px-2 py-0.5 rounded bg-primary-tint text-on-primary-tint">
+                {project.categoryName}
+              </span>
+            )}
+            {project.status && (
+              <span className="font-label text-label-sm px-2 py-0.5 rounded bg-surface-subtle text-on-surface-subtle">
+                {project.status}
+              </span>
+            )}
+            {(project.status === 'ARCHIVED' || project.archivedAt) && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-muted text-text-secondary font-label text-label-sm">
                 <Archive className="w-3 h-3" /> Archived
               </span>
@@ -50,24 +58,14 @@ export function ProjectTabsHeader({ project }: { project: Project }) {
           <h1 className="font-headline text-headline-lg text-on-surface mt-1">{project.name}</h1>
         </div>
 
-        <div className="flex items-center gap-2">
-          {featureFlags.aiAssistantEnabled && !user.aiOptOut && user.role !== 'GUEST' && (
-            <button
-              type="button"
-              onClick={() => setAiDrawerOpen(true, { projectId: project.id })}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded border border-border-strong bg-surface hover:bg-primary-tint hover:text-on-primary-tint font-label text-label-md"
-            >
-              <Sparkles className="w-4 h-4 text-primary" />
-              <span>Analyze Project</span>
-            </button>
-          )}
+        {canCreateTask && projectId && (
           <Link
-            href="/tasks/new"
+            href={`/tasks/new?projectId=${encodeURIComponent(projectId)}`}
             className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
           >
             + Add task
           </Link>
-        </div>
+        )}
       </div>
 
       <nav aria-label="Project views" className="flex items-center gap-1 border-b border-border overflow-x-auto">

@@ -1,98 +1,204 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { ProjectTabsHeader } from '@/components/projects/ProjectTabsHeader';
-import { useWmpStore } from '@/lib/store/wmpStore';
+import { CompletedLateBadge, OverdueBadge, StatusBadge, TASK_STATUS_LABELS } from '@/components/ui/Badges';
+import { ApiClientError } from '@/lib/api/client';
+import { projectsApi } from '@/lib/api/projects';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { isTaskCompletedLate, isTaskOverdue, tasksApi } from '@/lib/api/tasks';
+import {
+  addDaysToIso,
+  formatCalendarDate,
+  getTodayAddisIso,
+  getWeekStartMondayIso,
+} from '@/lib/utils/dates';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-// 2026-11-30 is Monday -> Dec 1..13 grid
-const CALENDAR_DATES = [
-  '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06',
-  '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13',
-];
 
 export default function ProjectCalendarPage() {
   const params = useParams<{ id: string }>();
-  const projects = useWmpStore((s) => s.projects);
-  const tasks = useWmpStore((s) => s.tasks);
-  const [selectedDay, setSelectedDay] = useState('2026-12-04');
-  const project = projects.find((p) => p.id === params.id);
+  const projectId = params.id;
+  const todayIso = getTodayAddisIso();
+  const [windowStart, setWindowStart] = useState(() => getWeekStartMondayIso(todayIso));
+  const [selectedDay, setSelectedDay] = useState(todayIso);
 
-  if (!project) {
+  const projectQuery = useQuery({
+    queryKey: queryKeys.project(projectId),
+    queryFn: () => projectsApi.getById(projectId),
+    enabled: Boolean(projectId),
+  });
+
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks({ projectId, pageSize: 100 }),
+    queryFn: () => tasksApi.list({ projectId, page: 1, pageSize: 100 }),
+    enabled: Boolean(projectId),
+  });
+
+  const calendarDates = useMemo(
+    () => Array.from({ length: 14 }, (_, idx) => addDaysToIso(windowStart, idx)),
+    [windowStart]
+  );
+
+  if (projectQuery.isLoading || tasksQuery.isLoading) {
     return (
       <AppShell breadcrumb={['Projects', 'Calendar']}>
-        <p className="text-body-md text-text-secondary">Project not found.</p>
+        <LoadingState message="Loading project calendar..." />
       </AppShell>
     );
   }
 
-  const projectTasks = tasks.filter((t) => t.projectId === project.id && !t.archived);
-  const dayTasks = projectTasks.filter((t) => t.dueDate === selectedDay);
+  if (projectQuery.isError || !projectQuery.data) {
+    return (
+      <AppShell breadcrumb={['Projects', 'Calendar']}>
+        <EmptyState
+          title="Project not found"
+          description={projectQuery.error instanceof ApiClientError ? projectQuery.error.title : 'Could not load project.'}
+        />
+      </AppShell>
+    );
+  }
+
+  const project = projectQuery.data;
+  const projectTasks = (tasksQuery.data?.items ?? []).filter((t) => !t.archivedAt);
+  const dayTasks = projectTasks.filter((t) => t.dueDate?.slice(0, 10) === selectedDay);
 
   return (
-    <AppShell breadcrumb={['Projects', project.name, 'Calendar']}>
+    <AppShell breadcrumb={['Projects', project.name ?? 'Project', 'Calendar']}>
       <ProjectTabsHeader project={project} />
 
       <div className="bg-surface border border-border rounded-md overflow-hidden">
-        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-          <h2 className="font-title text-title-md text-on-surface">Week of 30-Nov – 13-Dec-2026 (Monday start)</h2>
-          <span className="font-label text-label-sm text-text-secondary">Selected: {selectedDay}</span>
+        <div className="px-4 py-3 border-b border-border flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-title text-title-md text-on-surface">
+              {formatCalendarDate(calendarDates[0])} – {formatCalendarDate(calendarDates[13])} (Monday start)
+            </h2>
+            <span className="font-label text-label-sm text-text-secondary">
+              Selected: {formatCalendarDate(selectedDay)} (Africa/Addis_Ababa)
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWindowStart(addDaysToIso(windowStart, -14))}
+              className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setWindowStart(getWeekStartMondayIso(todayIso));
+                setSelectedDay(todayIso);
+              }}
+              className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setWindowStart(addDaysToIso(windowStart, 14))}
+              className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-7 border-b border-border bg-surface-subtle">
           {WEEK_DAYS.map((d) => (
-            <div key={d} className="px-2 py-2 font-label text-label-sm text-text-secondary text-center border-r last:border-r-0 border-border">
+            <div
+              key={d}
+              className="px-2 py-2 font-label text-label-sm text-text-secondary text-center border-r last:border-r-0 border-border"
+            >
               {d}
             </div>
           ))}
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-7">
-          {CALENDAR_DATES.map((dateStr) => {
-            const items = projectTasks.filter((t) => t.dueDate === dateStr);
+          {calendarDates.map((dateStr) => {
+            const items = projectTasks.filter((t) => t.dueDate?.slice(0, 10) === dateStr);
             const isSel = selectedDay === dateStr;
+            const isToday = todayIso === dateStr;
             return (
-              <button
+              <div
                 key={dateStr}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => setSelectedDay(dateStr)}
-                className={`min-h-[100px] p-2 border-r border-b border-border text-left flex flex-col gap-1 transition-colors ${
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedDay(dateStr);
+                  }
+                }}
+                className={`min-h-[104px] p-2 border-r border-b border-border text-left flex flex-col gap-1 transition-colors cursor-pointer ${
                   isSel ? 'bg-primary-tint/30' : 'hover:bg-surface-subtle'
                 }`}
               >
-                <span className="font-mono text-label-sm text-text-secondary tabular-nums">{dateStr.slice(5)}</span>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-label-sm text-text-secondary tabular-nums">{dateStr.slice(5)}</span>
+                  {isToday && (
+                    <span className="px-1.5 py-0.5 rounded bg-primary text-on-primary font-label text-label-sm">
+                      Today
+                    </span>
+                  )}
+                </div>
                 {items.map((t) => (
                   <Link
                     key={t.id}
                     href={`/tasks/${t.id}`}
                     onClick={(e) => e.stopPropagation()}
-                    className="px-1.5 py-1 rounded bg-primary-tint text-on-primary-tint font-label text-label-sm truncate block"
+                    className={`px-1.5 py-1 rounded font-label text-label-sm truncate block ${
+                      isTaskOverdue(t)
+                        ? 'bg-danger-tint text-on-danger-tint'
+                        : 'bg-primary-tint text-on-primary-tint'
+                    }`}
                   >
                     {t.key} {t.title}
                   </Link>
                 ))}
-              </button>
+              </div>
             );
           })}
         </div>
       </div>
 
       <section className="bg-surface border border-border rounded-md p-4">
-        <h3 className="font-title text-title-sm text-on-surface mb-2">Schedule for {selectedDay}</h3>
+        <h3 className="font-title text-title-sm text-on-surface mb-2">
+          Due on {formatCalendarDate(selectedDay)}
+        </h3>
         {dayTasks.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">No tasks due on {selectedDay}.</p>
+          <p className="text-body-sm text-text-secondary">
+            No tasks due on {formatCalendarDate(selectedDay)}.
+          </p>
         ) : (
           <div className="flex flex-col gap-2">
             {dayTasks.map((t) => (
-              <Link key={t.id} href={`/tasks/${t.id}`} className="p-2.5 rounded border border-border hover:bg-surface-subtle flex items-center justify-between">
+              <Link
+                key={t.id}
+                href={`/tasks/${t.id}`}
+                className="p-2.5 rounded border border-border hover:bg-surface-subtle flex flex-wrap items-center justify-between gap-2"
+              >
                 <span className="font-title text-title-sm text-on-surface">
                   <span className="font-mono text-primary mr-2">{t.key}</span>
                   {t.title}
                 </span>
-                <span className="font-label text-label-sm text-text-secondary">{t.statusName}</span>
+                <div className="flex items-center gap-2">
+                  {isTaskOverdue(t) && <OverdueBadge />}
+                  {isTaskCompletedLate(t) && <CompletedLateBadge />}
+                  <StatusBadge
+                    label={TASK_STATUS_LABELS[t.status ?? 'TODO'] ?? t.status}
+                    category={t.status}
+                  />
+                </div>
               </Link>
             ))}
           </div>

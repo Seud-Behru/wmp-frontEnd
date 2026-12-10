@@ -1,51 +1,71 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { AlertCircle, CheckCircle2, Clock, X } from 'lucide-react';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, Clock, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { AssigneeStatus } from '@/lib/types/wmp';
-import { TODAY_ISO } from '@/lib/utils/format';
-
-const workLogSchema = z.object({
-  taskId: z.string().min(1, 'Select an assigned task.'),
-  logDate: z
-    .string()
-    .min(1)
-    .refine((d) => d <= TODAY_ISO, 'Future dates are not allowed (FR-LOG-02).'),
-  hours: z.coerce
-    .number()
-    .min(0.25, 'Minimum 0.25 hours.')
-    .max(24, 'Cannot exceed 24 hours.')
-    .refine((v) => Math.round(v * 4) === v * 4, 'Hours must be in 0.25 increments.'),
-  statusUpdate: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'IN_REVIEW', 'BLOCKED', 'DONE']),
-  activity: z.string().min(20, 'Please enter at least 20 characters describing what you worked on.'),
-  blockers: z.string().optional(),
-});
-
-type WorkLogFormValues = z.infer<typeof workLogSchema>;
+import { LoadingState } from '@/components/feedback/States';
+import { ApiClientError } from '@/lib/api/client';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { tasksApi } from '@/lib/api/tasks';
+import { worklogsApi } from '@/lib/api/worklogs';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import { getTodayAddisIso } from '@/lib/utils/dates';
 
 export function QuickWorkLogModal({
   open,
   onClose,
   defaultTaskId,
+  defaultLogDate,
+  defaultHours,
 }: {
   open: boolean;
   onClose: () => void;
   defaultTaskId?: string;
+  defaultLogDate?: string;
+  defaultHours?: number;
 }) {
-  const { user } = useCurrentUser();
-  const tasks = useWmpStore((s) => s.tasks);
-  const createWorkLog = useWmpStore((s) => s.createWorkLog);
+  const queryClient = useQueryClient();
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+  const todayIso = getTodayAddisIso();
   const [serverError, setServerError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // BR-05: Only tasks the user is assigned to
-  const assignedTasks = tasks.filter(
-    (t) => !t.archived && t.assignees.some((a) => a.userId === user.id && a.status !== 'WITHDRAWN')
+  const workLogSchema = useMemo(
+    () =>
+      z.object({
+        taskId: z.string().min(1, 'Select an assigned task.'),
+        logDate: z
+          .string()
+          .min(1, 'Select a date.')
+          .refine((d) => d <= todayIso, 'Future dates are not allowed.'),
+        hours: z.coerce
+          .number()
+          .min(0.25, 'Minimum 0.25 hours.')
+          .max(24, 'Cannot exceed 24 hours per day.')
+          .refine((v) => Math.round(v * 4) === v * 4, 'Hours must be in 0.25 increments.'),
+        status: z.enum(['NOT_STARTED', 'IN_PROGRESS', 'BLOCKED', 'DONE']),
+        activity: z
+          .string()
+          .trim()
+          .min(20, 'Please enter at least 20 characters describing what you worked on.'),
+        blockers: z.string().optional(),
+      }),
+    [todayIso]
+  );
+
+  type WorkLogFormValues = z.infer<typeof workLogSchema>;
+
+  const myTasksQuery = useQuery({
+    queryKey: queryKeys.myTasks({ view: 'all', page: 1, pageSize: 100 }),
+    queryFn: () => tasksApi.listMyTasks({ view: 'all', page: 1, pageSize: 100 }),
+    enabled: open,
+  });
+
+  const assignedTasks = useMemo(
+    () => (myTasksQuery.data?.items ?? []).filter((t) => !t.archivedAt),
+    [myTasksQuery.data]
   );
 
   const {
@@ -53,48 +73,90 @@ export function QuickWorkLogModal({
     handleSubmit,
     watch,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<WorkLogFormValues>({
     resolver: zodResolver(workLogSchema),
     defaultValues: {
-      taskId: defaultTaskId ?? assignedTasks[0]?.id ?? '',
-      logDate: TODAY_ISO,
-      hours: 2,
-      statusUpdate: 'IN_PROGRESS',
+      taskId: defaultTaskId ?? '',
+      logDate: defaultLogDate ?? todayIso,
+      hours: defaultHours ?? 2,
+      status: 'IN_PROGRESS',
       activity: '',
       blockers: '',
     },
   });
 
-  const watchedStatus = watch('statusUpdate');
+  useEffect(() => {
+    if (!open) return;
+    setServerError(null);
+    setValue('logDate', defaultLogDate ?? todayIso);
+    if (defaultHours !== undefined) setValue('hours', defaultHours);
+    if (defaultTaskId && assignedTasks.some((t) => t.id === defaultTaskId)) {
+      setValue('taskId', defaultTaskId);
+    } else if (!watch('taskId') && assignedTasks[0]?.id) {
+      setValue('taskId', assignedTasks[0].id);
+    }
+  }, [open, defaultTaskId, defaultLogDate, defaultHours, assignedTasks, todayIso, setValue, watch]);
+
+  const watchedStatus = watch('status');
+
+  const createMutation = useMutation({
+    mutationFn: (values: WorkLogFormValues) =>
+      worklogsApi.create({
+        taskId: values.taskId,
+        logDate: values.logDate,
+        hours: values.hours,
+        status: values.status,
+        activity: values.activity,
+        blockers: values.blockers?.trim() || undefined,
+      }),
+    onSuccess: (created) => {
+      queryClient.invalidateQueries({ queryKey: ['work-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'work-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'missing-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
+      pushToast({
+        kind: 'success',
+        title: `Logged ${created.hours ?? ''}h work`,
+      });
+      reset({
+        taskId: defaultTaskId ?? assignedTasks[0]?.id ?? '',
+        logDate: todayIso,
+        hours: 2,
+        status: 'IN_PROGRESS',
+        activity: '',
+        blockers: '',
+      });
+      onClose();
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError) {
+        if (err.code === 'NOT_ASSIGNED') {
+          setServerError(
+            err.title || 'You cannot log work on a task you are not assigned to.'
+          );
+          return;
+        }
+        setServerError(err.title);
+      } else {
+        setServerError('Could not save work log.');
+      }
+    },
+  });
 
   if (!open) return null;
 
+  const isDefaultNotAssigned =
+    Boolean(defaultTaskId) &&
+    myTasksQuery.isSuccess &&
+    !assignedTasks.some((t) => t.id === defaultTaskId);
+
   const onSubmit = (values: WorkLogFormValues) => {
     setServerError(null);
-    setSuccessMsg(null);
-    const res = createWorkLog({
-      taskId: values.taskId,
-      userId: user.id,
-      logDate: values.logDate,
-      activity: values.activity,
-      hours: values.hours,
-      statusUpdate: values.statusUpdate as AssigneeStatus,
-      blockers: values.blockers || undefined,
-      channel: 'web',
-    });
-
-    if (!res.ok) {
-      setServerError(res.error.title);
-      return;
-    }
-
-    setSuccessMsg('Work log recorded and audit logged.');
-    setTimeout(() => {
-      reset();
-      setSuccessMsg(null);
-      onClose();
-    }, 650);
+    if (createMutation.isPending) return;
+    createMutation.mutate(values);
   };
 
   return (
@@ -128,30 +190,38 @@ export function QuickWorkLogModal({
 
         <form onSubmit={handleSubmit(onSubmit)} className="p-gutter-lg flex flex-col gap-gutter-md">
           {serverError && (
-            <div role="alert" className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2">
+            <div
+              role="alert"
+              className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2"
+            >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{serverError}</span>
             </div>
           )}
 
-          {successMsg && (
-            <div role="status" className="p-3 rounded-md border border-success bg-success-tint text-on-success-tint font-label text-label-md flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{successMsg}</span>
+          {isDefaultNotAssigned && (
+            <div
+              role="status"
+              className="p-3 rounded-md border border-warning bg-warning-tint text-on-warning-tint font-label text-label-sm"
+            >
+              Only active assignees can log work on a task. Choose one of your assigned tasks below.
             </div>
           )}
 
-          {assignedTasks.length === 0 ? (
+          {myTasksQuery.isLoading ? (
+            <LoadingState message="Loading your assigned tasks..." />
+          ) : assignedTasks.length === 0 ? (
             <div className="p-4 rounded border border-border bg-surface-subtle text-body-sm text-text-secondary">
-              You have no assigned tasks yet. Per BR-05, work logs can only be recorded on tasks you are assigned to.
+              You have no assigned tasks yet. Work logs can only be recorded on tasks you are assigned to.
             </div>
           ) : (
             <>
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">
+                <label htmlFor="wl-task" className="block font-label text-label-md text-on-surface mb-1">
                   Assigned Task
                 </label>
                 <select
+                  id="wl-task"
                   {...register('taskId')}
                   className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm text-on-surface"
                 >
@@ -166,10 +236,13 @@ export function QuickWorkLogModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-label text-label-md text-on-surface mb-1">Date</label>
+                  <label htmlFor="wl-date" className="block font-label text-label-md text-on-surface mb-1">
+                    Date
+                  </label>
                   <input
+                    id="wl-date"
                     type="date"
-                    max={TODAY_ISO}
+                    max={todayIso}
                     {...register('logDate')}
                     className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
                   />
@@ -177,8 +250,11 @@ export function QuickWorkLogModal({
                 </div>
 
                 <div>
-                  <label className="block font-label text-label-md text-on-surface mb-1">Hours (0.25 step)</label>
+                  <label htmlFor="wl-hours" className="block font-label text-label-md text-on-surface mb-1">
+                    Hours (0.25 step)
+                  </label>
                   <input
+                    id="wl-hours"
                     type="number"
                     step="0.25"
                     min="0.25"
@@ -190,13 +266,16 @@ export function QuickWorkLogModal({
                 </div>
 
                 <div>
-                  <label className="block font-label text-label-md text-on-surface mb-1">My Status</label>
+                  <label htmlFor="wl-status" className="block font-label text-label-md text-on-surface mb-1">
+                    My Status
+                  </label>
                   <select
-                    {...register('statusUpdate')}
+                    id="wl-status"
+                    {...register('status')}
                     className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
                   >
+                    <option value="NOT_STARTED">Not Started</option>
                     <option value="IN_PROGRESS">In Progress</option>
-                    <option value="IN_REVIEW">In Review</option>
                     <option value="BLOCKED">Blocked</option>
                     <option value="DONE">Done</option>
                   </select>
@@ -204,10 +283,11 @@ export function QuickWorkLogModal({
               </div>
 
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">
+                <label htmlFor="wl-activity" className="block font-label text-label-md text-on-surface mb-1">
                   What did you work on? (min 20 chars)
                 </label>
                 <textarea
+                  id="wl-activity"
                   rows={3}
                   {...register('activity')}
                   placeholder="Describe completed deliverables, PRs, or verification..."
@@ -218,10 +298,11 @@ export function QuickWorkLogModal({
 
               {watchedStatus === 'BLOCKED' && (
                 <div className="p-3 rounded-md border border-warning bg-warning-tint/40">
-                  <label className="block font-label text-label-md text-on-warning-tint mb-1">
-                    Blocker details (alerts Team Lead per FR-LOG-07)
+                  <label htmlFor="wl-blockers" className="block font-label text-label-md text-on-warning-tint mb-1">
+                    Blocker details
                   </label>
                   <input
+                    id="wl-blockers"
                     type="text"
                     {...register('blockers')}
                     placeholder="What is blocking progress?"
@@ -240,9 +321,10 @@ export function QuickWorkLogModal({
                 </button>
                 <button
                   type="submit"
-                  className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+                  disabled={createMutation.isPending}
+                  className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-60"
                 >
-                  Save work log
+                  {createMutation.isPending ? 'Saving...' : 'Save work log'}
                 </button>
               </div>
             </>

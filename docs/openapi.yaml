@@ -1,0 +1,4889 @@
+basePath: /api/v1
+definitions:
+  audit.AuditLogRecord:
+    properties:
+      action:
+        type: string
+      after:
+        type: object
+      at:
+        type: string
+      before:
+        type: object
+      channel:
+        type: string
+      entity:
+        type: string
+      entityId:
+        type: string
+      id:
+        type: integer
+      ip:
+        type: string
+      orgId:
+        type: string
+      requestId:
+        type: string
+      userId:
+        type: string
+    type: object
+  audit.AuditPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/audit.AuditLogRecord'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  auth.AuthTokensResponse:
+    properties:
+      accessToken:
+        type: string
+      expiresIn:
+        type: integer
+      tokenType:
+        type: string
+      user:
+        $ref: '#/definitions/auth.UserProfile'
+    type: object
+  auth.ForgotPasswordInput:
+    properties:
+      email:
+        type: string
+    type: object
+  auth.LoginInput:
+    properties:
+      email:
+        type: string
+      password:
+        type: string
+    type: object
+  auth.MessageResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  auth.RegisterInput:
+    properties:
+      email:
+        type: string
+      fullName:
+        type: string
+      password:
+        type: string
+    type: object
+  auth.ResendOTPInput:
+    properties:
+      email:
+        type: string
+    type: object
+  auth.ResetPasswordInput:
+    properties:
+      code:
+        type: string
+      email:
+        type: string
+      newPassword:
+        type: string
+    type: object
+  auth.UserProfile:
+    properties:
+      email:
+        type: string
+      emailVerifiedAt:
+        type: string
+      fullName:
+        type: string
+      id:
+        type: string
+      orgId:
+        type: string
+      status:
+        type: string
+    type: object
+  auth.VerifyOTPInput:
+    properties:
+      code:
+        type: string
+      email:
+        type: string
+    type: object
+  collaboration.ActivityItem:
+    properties:
+      action:
+        type: string
+      actorId:
+        type: string
+      actorName:
+        type: string
+      createdAt:
+        type: string
+      source:
+        description: HISTORY | COMMENT
+        type: string
+      summary:
+        type: string
+    type: object
+  collaboration.ActivityPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/collaboration.ActivityItem'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  collaboration.Comment:
+    properties:
+      authorName:
+        type: string
+      body:
+        type: string
+      createdAt:
+        type: string
+      id:
+        type: string
+      mentions:
+        items:
+          type: string
+        type: array
+      orgId:
+        type: string
+      parentId:
+        type: string
+      taskId:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+    type: object
+  collaboration.CommentsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/collaboration.Comment'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  collaboration.CreateCommentInput:
+    properties:
+      body:
+        type: string
+      mentions:
+        items:
+          type: string
+        type: array
+      parentId:
+        type: string
+    type: object
+  dashboards.DashboardTaskSummary:
+    properties:
+      dueDate:
+        type: string
+      id:
+        type: string
+      key:
+        type: string
+      priority:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+    type: object
+  dashboards.NotificationItem:
+    properties:
+      body:
+        type: string
+      createdAt:
+        type: string
+      entityId:
+        type: string
+      entityType:
+        type: string
+      id:
+        type: string
+      kind:
+        type: string
+      readAt:
+        type: string
+      title:
+        type: string
+    type: object
+  dashboards.PersonalDashboard:
+    properties:
+      dueSoonTasks:
+        items:
+          $ref: '#/definitions/dashboards.DashboardTaskSummary'
+        type: array
+      kpis:
+        $ref: '#/definitions/dashboards.PersonalKPIs'
+      missingLogDaysCount:
+        type: integer
+      myTasks:
+        items:
+          $ref: '#/definitions/dashboards.DashboardTaskSummary'
+        type: array
+      overdueTasks:
+        items:
+          $ref: '#/definitions/dashboards.DashboardTaskSummary'
+        type: array
+      recentNotifications:
+        items:
+          $ref: '#/definitions/dashboards.NotificationItem'
+        type: array
+      unreadNotificationsCount:
+        type: integer
+    type: object
+  dashboards.PersonalKPIs:
+    properties:
+      assignedTasks:
+        type: integer
+      blockedTasks:
+        type: integer
+      completedTasks:
+        type: integer
+      overdueTasks:
+        type: integer
+    type: object
+  dashboards.ProjectKPIs:
+    properties:
+      blockedRatio:
+        type: number
+      blockedTasks:
+        type: integer
+      completedTasks:
+        type: integer
+      medianCycleDays:
+        type: number
+      onTimeDeliveryRate:
+        type: number
+      overdueRatio:
+        type: number
+      overdueTasks:
+        type: integer
+      projectId:
+        type: string
+      projectKey:
+        type: string
+      projectName:
+        type: string
+      totalTasks:
+        type: integer
+      weeklyThroughput:
+        type: integer
+    type: object
+  helpers.ProblemDetail:
+    properties:
+      code:
+        type: string
+      status:
+        type: integer
+      title:
+        type: string
+    type: object
+  imports.ImportBatch:
+    properties:
+      committedAt:
+        type: string
+      createdAt:
+        type: string
+      fileSha256:
+        type: string
+      id:
+        type: string
+      mappingConfig:
+        additionalProperties:
+          type: string
+        type: object
+      orgId:
+        type: string
+      reconciliationReport:
+        $ref: '#/definitions/imports.ReconciliationReport'
+      rolledBackAt:
+        type: string
+      sourceFilename:
+        type: string
+      status:
+        type: string
+      uploadedBy:
+        type: string
+      validationReport:
+        $ref: '#/definitions/imports.ValidationReport'
+    type: object
+  imports.ReconciliationReport:
+    properties:
+      committedCounts:
+        additionalProperties:
+          type: integer
+        type: object
+      committedDailyScoreSum:
+        type: number
+      committedHoursSum:
+        type: number
+      committedWeek1GroupAverage:
+        type: number
+      matched:
+        type: boolean
+      reusedCounts:
+        additionalProperties:
+          type: integer
+        type: object
+      sourceCounts:
+        additionalProperties:
+          type: integer
+        type: object
+      sourceDailyScoreSum:
+        type: number
+      sourceHoursSum:
+        type: number
+      sourceWeek1GroupAverage:
+        type: number
+    type: object
+  imports.ValidationIssue:
+    properties:
+      field:
+        type: string
+      message:
+        type: string
+      row:
+        type: integer
+      sheet:
+        type: string
+    type: object
+  imports.ValidationReport:
+    properties:
+      errors:
+        items:
+          $ref: '#/definitions/imports.ValidationIssue'
+        type: array
+      rowCounts:
+        additionalProperties:
+          type: integer
+        type: object
+      valid:
+        type: boolean
+      warnings:
+        items:
+          $ref: '#/definitions/imports.ValidationIssue'
+        type: array
+    type: object
+  notifications.NotificationItem:
+    properties:
+      body:
+        type: string
+      channel:
+        type: string
+      createdAt:
+        type: string
+      entityId:
+        type: string
+      entityType:
+        type: string
+      eventType:
+        type: string
+      id:
+        type: string
+      isSecurity:
+        type: boolean
+      kind:
+        type: string
+      metadata:
+        type: object
+      orgId:
+        type: string
+      readAt:
+        type: string
+      title:
+        type: string
+      userId:
+        type: string
+    type: object
+  notifications.NotificationPref:
+    properties:
+      channel:
+        type: string
+      digestFrequency:
+        type: string
+      enabled:
+        type: boolean
+      eventType:
+        type: string
+      id:
+        type: string
+      orgId:
+        type: string
+      quietEnd:
+        description: HH:MM
+        type: string
+      quietStart:
+        description: HH:MM
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+    type: object
+  notifications.NotificationsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/notifications.NotificationItem'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+      unreadCount:
+        type: integer
+    type: object
+  notifications.UpsertPrefInput:
+    properties:
+      channel:
+        type: string
+      digestFrequency:
+        type: string
+      enabled:
+        type: boolean
+      eventType:
+        type: string
+      quietEnd:
+        type: string
+      quietStart:
+        type: string
+    type: object
+  org.AddMemberInput:
+    properties:
+      userId:
+        type: string
+    type: object
+  org.CreateDepartmentInput:
+    properties:
+      headId:
+        type: string
+      name:
+        type: string
+      parentId:
+        type: string
+    type: object
+  org.CreateGroupInput:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+    type: object
+  org.CreateProgramInput:
+    properties:
+      description:
+        type: string
+      endDate:
+        type: string
+      name:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+    type: object
+  org.CreateTeamInput:
+    properties:
+      departmentId:
+        type: string
+      description:
+        type: string
+      leadId:
+        type: string
+      name:
+        type: string
+    type: object
+  org.Department:
+    properties:
+      archivedAt:
+        type: string
+      createdAt:
+        type: string
+      headId:
+        type: string
+      id:
+        type: string
+      memberCount:
+        type: integer
+      name:
+        type: string
+      orgId:
+        type: string
+      parentId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  org.DepartmentsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.Department'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  org.Group:
+    properties:
+      archivedAt:
+        type: string
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      memberCount:
+        type: integer
+      name:
+        type: string
+      orgId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  org.GroupsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.Group'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  org.MemberSummary:
+    properties:
+      addedAt:
+        type: string
+      email:
+        type: string
+      fullName:
+        type: string
+      jobTitle:
+        type: string
+      orgId:
+        type: string
+      status:
+        type: string
+      userId:
+        type: string
+    type: object
+  org.MembersPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.MemberSummary'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  org.Program:
+    properties:
+      archivedAt:
+        type: string
+      createdAt:
+        type: string
+      description:
+        type: string
+      endDate:
+        description: YYYY-MM-DD
+        type: string
+      id:
+        type: string
+      memberCount:
+        type: integer
+      name:
+        type: string
+      orgId:
+        type: string
+      startDate:
+        description: YYYY-MM-DD
+        type: string
+      status:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  org.ProgramsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.Program'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  org.Team:
+    properties:
+      archivedAt:
+        type: string
+      createdAt:
+        type: string
+      departmentId:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      leadId:
+        type: string
+      memberCount:
+        type: integer
+      name:
+        type: string
+      orgId:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  org.TeamsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.Team'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  org.UpdateDepartmentInput:
+    properties:
+      archive:
+        type: boolean
+      headId:
+        type: string
+      name:
+        type: string
+      parentId:
+        type: string
+    type: object
+  org.UpdateGroupInput:
+    properties:
+      archive:
+        type: boolean
+      description:
+        type: string
+      name:
+        type: string
+    type: object
+  org.UpdateProgramInput:
+    properties:
+      archive:
+        type: boolean
+      description:
+        type: string
+      endDate:
+        type: string
+      name:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+    type: object
+  org.UpdateTeamInput:
+    properties:
+      archive:
+        type: boolean
+      departmentId:
+        type: string
+      description:
+        type: string
+      leadId:
+        type: string
+      name:
+        type: string
+    type: object
+  org.UpdateUserInput:
+    properties:
+      fullName:
+        type: string
+      jobTitle:
+        type: string
+      locale:
+        type: string
+      managerId:
+        type: string
+      phone:
+        type: string
+      status:
+        type: string
+    type: object
+  org.UserRecord:
+    properties:
+      createdAt:
+        type: string
+      deactivatedAt:
+        type: string
+      email:
+        type: string
+      emailVerifiedAt:
+        type: string
+      fullName:
+        type: string
+      id:
+        type: string
+      jobTitle:
+        type: string
+      locale:
+        type: string
+      managerId:
+        type: string
+      orgId:
+        type: string
+      phone:
+        type: string
+      status:
+        type: string
+    type: object
+  org.UsersPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/org.UserRecord'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  penalties.CreatePolicyInput:
+    properties:
+      active:
+        type: boolean
+      amount:
+        type: number
+      appliesToId:
+        type: string
+      appliesToType:
+        type: string
+      graceHours:
+        type: integer
+      maxPenalty:
+        type: number
+      mode:
+        type: string
+      name:
+        type: string
+    type: object
+  penalties.MyPenaltiesPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/penalties.MyPenalty'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+      visibility:
+        type: string
+    type: object
+  penalties.MyPenalty:
+    properties:
+      amount:
+        type: number
+      createdAt:
+        type: string
+      daysLate:
+        type: integer
+      exemptionReason:
+        type: string
+      id:
+        type: string
+      isProvisional:
+        type: boolean
+      kind:
+        type: string
+      status:
+        type: string
+      taskId:
+        type: string
+      taskKey:
+        type: string
+      taskTitle:
+        type: string
+      updatedAt:
+        type: string
+      waiveReason:
+        type: string
+    type: object
+  penalties.PenaltyPoliciesPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/penalties.PenaltyPolicy'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  penalties.PenaltyPolicy:
+    properties:
+      active:
+        type: boolean
+      amount:
+        type: number
+      appliesToId:
+        type: string
+      appliesToType:
+        type: string
+      createdAt:
+        type: string
+      graceHours:
+        type: integer
+      id:
+        type: string
+      isDefault:
+        type: boolean
+      maxPenalty:
+        type: number
+      mode:
+        type: string
+      name:
+        type: string
+      orgId:
+        type: string
+      updatedAt:
+        type: string
+      version:
+        type: integer
+    type: object
+  penalties.ScoreAdjustment:
+    properties:
+      amount:
+        type: number
+      appliedAt:
+        type: string
+      appliedBy:
+        type: string
+      createdAt:
+        type: string
+      daysLate:
+        type: integer
+      exemptionReason:
+        type: string
+      id:
+        type: string
+      isProvisional:
+        type: boolean
+      kind:
+        type: string
+      modelId:
+        type: string
+      orgId:
+        type: string
+      policyId:
+        type: string
+      projectId:
+        type: string
+      status:
+        type: string
+      taskId:
+        type: string
+      taskKey:
+        type: string
+      taskTitle:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+      userName:
+        type: string
+      waiveReason:
+        type: string
+      waivedAt:
+        type: string
+      waivedBy:
+        type: string
+    type: object
+  penalties.ScoreAdjustmentsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/penalties.ScoreAdjustment'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  penalties.UpdatePolicyInput:
+    properties:
+      active:
+        type: boolean
+      amount:
+        type: number
+      appliesToId:
+        type: string
+      appliesToType:
+        type: string
+      graceHours:
+        type: integer
+      maxPenalty:
+        type: number
+      mode:
+        type: string
+      name:
+        type: string
+      version:
+        type: integer
+    type: object
+  penalties.WaivePenaltyInput:
+    properties:
+      reason:
+        type: string
+    type: object
+  projects.AddProjectMemberInput:
+    properties:
+      roleId:
+        type: string
+      roleName:
+        type: string
+      userId:
+        type: string
+    type: object
+  projects.CategoriesPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/projects.Category'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  projects.Category:
+    properties:
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      orgId:
+        type: string
+    type: object
+  projects.CreateCategoryInput:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+    type: object
+  projects.CreateMilestoneInput:
+    properties:
+      description:
+        type: string
+      dueDate:
+        type: string
+      name:
+        type: string
+      status:
+        type: string
+    type: object
+  projects.CreateProjectInput:
+    properties:
+      categoryId:
+        type: string
+      completionRule:
+        type: string
+      departmentId:
+        type: string
+      description:
+        type: string
+      endDate:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      ownerId:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      teamId:
+        type: string
+      visibility:
+        type: string
+    type: object
+  projects.DeleteProjectResult:
+    properties:
+      archived:
+        type: boolean
+      deleted:
+        type: boolean
+      status:
+        type: string
+    type: object
+  projects.Milestone:
+    properties:
+      completedTaskCount:
+        type: integer
+      createdAt:
+        type: string
+      description:
+        type: string
+      dueDate:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      orgId:
+        type: string
+      percentComplete:
+        type: number
+      projectId:
+        type: string
+      status:
+        type: string
+      taskCount:
+        type: integer
+      updatedAt:
+        type: string
+    type: object
+  projects.MilestonesPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/projects.Milestone'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  projects.Project:
+    properties:
+      archivedAt:
+        type: string
+      categoryId:
+        type: string
+      completedTaskCount:
+        type: integer
+      completionRule:
+        type: string
+      createdAt:
+        type: string
+      departmentId:
+        type: string
+      description:
+        type: string
+      endDate:
+        type: string
+      id:
+        type: string
+      key:
+        type: string
+      name:
+        type: string
+      orgId:
+        type: string
+      ownerId:
+        type: string
+      percentComplete:
+        type: number
+      startDate:
+        type: string
+      status:
+        type: string
+      taskCount:
+        type: integer
+      teamId:
+        type: string
+      updatedAt:
+        type: string
+      version:
+        type: integer
+      visibility:
+        type: string
+    type: object
+  projects.ProjectMember:
+    properties:
+      addedAt:
+        type: string
+      email:
+        type: string
+      fullName:
+        type: string
+      orgId:
+        type: string
+      projectId:
+        type: string
+      roleId:
+        type: string
+      roleName:
+        type: string
+      userId:
+        type: string
+    type: object
+  projects.ProjectMembersPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/projects.ProjectMember'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  projects.ProjectsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/projects.Project'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  projects.UpdateCategoryInput:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+    type: object
+  projects.UpdateMilestoneInput:
+    properties:
+      description:
+        type: string
+      dueDate:
+        type: string
+      name:
+        type: string
+      status:
+        type: string
+    type: object
+  projects.UpdateProjectInput:
+    properties:
+      categoryId:
+        type: string
+      completionRule:
+        type: string
+      departmentId:
+        type: string
+      description:
+        type: string
+      endDate:
+        type: string
+      name:
+        type: string
+      ownerId:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      teamId:
+        type: string
+      version:
+        type: integer
+      visibility:
+        type: string
+    type: object
+  projects.UpdateProjectMemberInput:
+    properties:
+      roleId:
+        type: string
+      roleName:
+        type: string
+    type: object
+  rbac.AssignUserRoleInput:
+    properties:
+      roleId:
+        type: string
+      roleName:
+        type: string
+      scopeId:
+        type: string
+      scopeType:
+        type: string
+    type: object
+  rbac.CreateRoleInput:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      permissions:
+        items:
+          $ref: '#/definitions/rbac.RolePermission'
+        type: array
+    type: object
+  rbac.EffectivePermissions:
+    properties:
+      orgId:
+        type: string
+      permissions:
+        items:
+          $ref: '#/definitions/rbac.RolePermission'
+        type: array
+      roles:
+        items:
+          $ref: '#/definitions/rbac.UserRoleAssignment'
+        type: array
+      userId:
+        type: string
+    type: object
+  rbac.Role:
+    properties:
+      createdAt:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      isSystem:
+        type: boolean
+      name:
+        type: string
+      orgId:
+        type: string
+      permissions:
+        items:
+          $ref: '#/definitions/rbac.RolePermission'
+        type: array
+    type: object
+  rbac.RolePermission:
+    properties:
+      action:
+        type: string
+      resource:
+        type: string
+      scope:
+        type: string
+    type: object
+  rbac.RolesListResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/rbac.Role'
+        type: array
+      total:
+        type: integer
+    type: object
+  rbac.UpdateRoleInput:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      permissions:
+        items:
+          $ref: '#/definitions/rbac.RolePermission'
+        type: array
+    type: object
+  rbac.UserRoleAssignment:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      orgId:
+        type: string
+      roleId:
+        type: string
+      roleName:
+        type: string
+      scopeId:
+        type: string
+      scopeType:
+        type: string
+      userId:
+        type: string
+    type: object
+  rbac.UserRolesResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/rbac.UserRoleAssignment'
+        type: array
+      total:
+        type: integer
+    type: object
+  tasks.AssignTaskInput:
+    properties:
+      includeLateJoiners:
+        type: boolean
+      mode:
+        description: ONE | SELECTED | TEAM | GROUP | PROGRAM | ROLE | PROJECT
+        type: string
+      targetId:
+        type: string
+      userId:
+        type: string
+      userIds:
+        items:
+          type: string
+        type: array
+    type: object
+  tasks.BulkUpdateResult:
+    properties:
+      taskIds:
+        items:
+          type: string
+        type: array
+      updatedCount:
+        type: integer
+    type: object
+  tasks.BulkUpdateTasksInput:
+    properties:
+      assign:
+        $ref: '#/definitions/tasks.AssignTaskInput'
+      dueDate:
+        type: string
+      priority:
+        type: string
+      projectId:
+        type: string
+      status:
+        type: string
+      taskIds:
+        items:
+          type: string
+        type: array
+    type: object
+  tasks.ChecklistItem:
+    properties:
+      createdAt:
+        type: string
+      id:
+        type: string
+      isDone:
+        type: boolean
+      orgId:
+        type: string
+      position:
+        type: integer
+      taskId:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  tasks.CreateChecklistInput:
+    properties:
+      position:
+        type: integer
+      title:
+        type: string
+    type: object
+  tasks.CreateTaskInput:
+    properties:
+      assign:
+        $ref: '#/definitions/tasks.AssignTaskInput'
+      description:
+        type: string
+      dueDate:
+        type: string
+      estimateHours:
+        type: number
+      milestoneId:
+        type: string
+      parentId:
+        type: string
+      priority:
+        type: string
+      projectId:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+    type: object
+  tasks.Task:
+    properties:
+      archivedAt:
+        type: string
+      assignMode:
+        type: string
+      assignees:
+        items:
+          $ref: '#/definitions/tasks.TaskAssignee'
+        type: array
+      createdAt:
+        type: string
+      createdBy:
+        type: string
+      depth:
+        type: integer
+      description:
+        type: string
+      dueDate:
+        type: string
+      estimateHours:
+        type: number
+      id:
+        type: string
+      includeLateJoiners:
+        type: boolean
+      isOverdue:
+        type: boolean
+      key:
+        type: string
+      milestoneId:
+        type: string
+      orgId:
+        type: string
+      parentId:
+        type: string
+      priority:
+        type: string
+      progress:
+        type: number
+      projectId:
+        type: string
+      projectKey:
+        type: string
+      seq:
+        type: integer
+      sourceRefId:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      updatedAt:
+        type: string
+      version:
+        type: integer
+    type: object
+  tasks.TaskAssignee:
+    properties:
+      completedAt:
+        type: string
+      createdAt:
+        type: string
+      email:
+        type: string
+      fullName:
+        type: string
+      orgId:
+        type: string
+      progress:
+        type: integer
+      source:
+        type: string
+      status:
+        type: string
+      taskId:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+      withdrawnAt:
+        type: string
+    type: object
+  tasks.TaskHistoryEntry:
+    properties:
+      action:
+        type: string
+      actorId:
+        type: string
+      changes:
+        type: object
+      createdAt:
+        type: string
+      id:
+        type: integer
+      orgId:
+        type: string
+      taskId:
+        type: string
+    type: object
+  tasks.TaskHistoryPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/tasks.TaskHistoryEntry'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  tasks.TasksPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/tasks.Task'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  tasks.UpdateAssigneeStatusInput:
+    properties:
+      progress:
+        type: integer
+      status:
+        type: string
+    type: object
+  tasks.UpdateChecklistInput:
+    properties:
+      isDone:
+        type: boolean
+      position:
+        type: integer
+      title:
+        type: string
+    type: object
+  tasks.UpdateTaskInput:
+    properties:
+      description:
+        type: string
+      dueDate:
+        type: string
+      estimateHours:
+        type: number
+      milestoneId:
+        type: string
+      priority:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      title:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.CreateTimeEntryInput:
+    properties:
+      billable:
+        type: boolean
+      note:
+        type: string
+      taskId:
+        type: string
+    type: object
+  worklogs.CreateWorkLogInput:
+    properties:
+      activity:
+        type: string
+      blockers:
+        type: string
+      hours:
+        type: number
+      links:
+        items:
+          type: string
+        type: array
+      logDate:
+        type: string
+      status:
+        type: string
+      taskId:
+        type: string
+    type: object
+  worklogs.CreateWorkPeriodInput:
+    properties:
+      endDate:
+        type: string
+      name:
+        type: string
+      startDate:
+        type: string
+    type: object
+  worklogs.MissingLogDay:
+    properties:
+      assignedTasks:
+        items:
+          $ref: '#/definitions/worklogs.MissingTaskRef'
+        type: array
+      date:
+        type: string
+    type: object
+  worklogs.MissingLogsResponse:
+    properties:
+      days:
+        items:
+          $ref: '#/definitions/worklogs.MissingLogDay'
+        type: array
+      from:
+        type: string
+      to:
+        type: string
+      total:
+        type: integer
+    type: object
+  worklogs.MissingTaskRef:
+    properties:
+      dueDate:
+        type: string
+      taskId:
+        type: string
+      taskKey:
+        type: string
+      taskTitle:
+        type: string
+    type: object
+  worklogs.TimeEntriesPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/worklogs.TimeEntry'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  worklogs.TimeEntry:
+    properties:
+      billable:
+        type: boolean
+      createdAt:
+        type: string
+      durationMinutes:
+        type: integer
+      endedAt:
+        type: string
+      id:
+        type: string
+      note:
+        type: string
+      orgId:
+        type: string
+      startedAt:
+        type: string
+      taskId:
+        type: string
+      taskKey:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.UpdateTimeEntryInput:
+    properties:
+      billable:
+        type: boolean
+      note:
+        type: string
+      stop:
+        type: boolean
+      version:
+        type: integer
+    type: object
+  worklogs.UpdateWorkLogInput:
+    properties:
+      activity:
+        type: string
+      blockers:
+        type: string
+      hours:
+        type: number
+      links:
+        items:
+          type: string
+        type: array
+      status:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.UpdateWorkPeriodInput:
+    properties:
+      reopenReason:
+        type: string
+      status:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.WorkLog:
+    properties:
+      activity:
+        type: string
+      blockers:
+        type: string
+      createdAt:
+        type: string
+      hours:
+        type: number
+      id:
+        type: string
+      links:
+        items:
+          type: string
+        type: array
+      logDate:
+        description: YYYY-MM-DD
+        type: string
+      orgId:
+        type: string
+      status:
+        type: string
+      taskId:
+        type: string
+      taskKey:
+        type: string
+      taskTitle:
+        type: string
+      updatedAt:
+        type: string
+      userId:
+        type: string
+      userName:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.WorkLogsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/worklogs.WorkLog'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  worklogs.WorkPeriod:
+    properties:
+      createdAt:
+        type: string
+      endDate:
+        type: string
+      id:
+        type: string
+      lockedAt:
+        type: string
+      lockedBy:
+        type: string
+      name:
+        type: string
+      orgId:
+        type: string
+      reopenReason:
+        type: string
+      startDate:
+        type: string
+      status:
+        type: string
+      updatedAt:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.WorkPeriodsPage:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/worklogs.WorkPeriod'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+info:
+  contact: {}
+  description: 'Backend REST API for WMP (SRS-WMP-001): Registration, Email OTP Verification,
+    Login, Refresh Rotation, and Profile.'
+  title: Work Management Platform (WMP) API
+  version: 0.1.0
+paths:
+  /audit:
+    get:
+      parameters:
+      - description: Filter by entity (task, project, score_adjustment, work_log,
+          ...)
+        in: query
+        name: entity
+        type: string
+      - description: Filter by entity ID
+        in: query
+        name: entityId
+        type: string
+      - description: Substring filter on action
+        in: query
+        name: action
+        type: string
+      - description: Filter by actor user UUID
+        in: query
+        name: userId
+        type: string
+      - description: Filter by channel (web, telegram, ai, api, system)
+        in: query
+        name: channel
+        type: string
+      - description: Start timestamp or YYYY-MM-DD
+        in: query
+        name: from
+        type: string
+      - description: End date YYYY-MM-DD
+        in: query
+        name: to
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/audit.AuditPage'
+      security:
+      - BearerAuth: []
+      summary: Search append-only audit log (admin/manager scoped)
+      tags:
+      - Audit
+  /auth/forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Sends a 30-minute RESET_PASSWORD 6-digit OTP to the account email
+        if eligible.
+      parameters:
+      - description: Account email
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ForgotPasswordInput'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Request password reset OTP
+      tags:
+      - Auth
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates an ACTIVE user, returns a 15-minute JWT access token,
+        and sets a 7-day rotating refresh token in an httpOnly cookie.
+      parameters:
+      - description: Login credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.LoginInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.AuthTokensResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Sign in with email and password
+      tags:
+      - Auth
+  /auth/logout:
+    post:
+      description: Revokes the current refresh token and clears authentication cookies.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+      summary: Sign out
+      tags:
+      - Auth
+  /auth/refresh:
+    post:
+      description: Rotates the httpOnly refresh token cookie, revokes the old token,
+        and revokes the entire token family if reuse is detected.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.AuthTokensResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Rotate refresh token
+      tags:
+      - Auth
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Creates an INVITED user and emails a 6-digit verification OTP.
+        Always returns a neutral 201 message so email existence is never disclosed.
+      parameters:
+      - description: Registration details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.RegisterInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Register a new user account
+      tags:
+      - Auth
+  /auth/resend-otp:
+    post:
+      consumes:
+      - application/json
+      description: Enforces a 60-second cooldown, invalidates older unused OTPs, and
+        emails a fresh 6-digit OTP.
+      parameters:
+      - description: Account email
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ResendOTPInput'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Resend verification OTP
+      tags:
+      - Auth
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Verifies the 30-minute RESET_PASSWORD OTP, updates the password
+        hash, and revokes existing refresh sessions.
+      parameters:
+      - description: Email, OTP code, and new password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ResetPasswordInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Reset password using OTP
+      tags:
+      - Auth
+  /auth/verify-otp:
+    post:
+      consumes:
+      - application/json
+      description: Verifies the 6-digit OTP sent to the user's email and activates
+        the account.
+      parameters:
+      - description: Email and 6-digit OTP code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.VerifyOTPInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Verify email OTP
+      tags:
+      - Auth
+  /dashboards/me:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashboards.PersonalDashboard'
+      security:
+      - BearerAuth: []
+      summary: Get personal dashboard (tasks, due soon, overdue, missing logs, notifications,
+        KPIs)
+      tags:
+      - Dashboards
+  /dashboards/projects/{id}:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/dashboards.ProjectKPIs'
+      security:
+      - BearerAuth: []
+      summary: Get project KPIs (on-time delivery, cycle time, throughput, overdue
+        & blocked ratios)
+      tags:
+      - Dashboards
+  /departments:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field (name, -name, createdAt, -createdAt)
+        in: query
+        name: sort
+        type: string
+      - description: Search by name
+        in: query
+        name: q
+        type: string
+      - description: Filter by parent department UUID
+        in: query
+        name: parentId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.DepartmentsPage'
+      security:
+      - BearerAuth: []
+      summary: List departments
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Department payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.CreateDepartmentInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/org.Department'
+      security:
+      - BearerAuth: []
+      summary: Create department
+      tags:
+      - Organization
+  /departments/{id}:
+    get:
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Department'
+      security:
+      - BearerAuth: []
+      summary: Get department by ID
+      tags:
+      - Organization
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Department update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.UpdateDepartmentInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Department'
+      security:
+      - BearerAuth: []
+      summary: Update department
+      tags:
+      - Organization
+  /departments/{id}/members:
+    get:
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.MembersPage'
+      security:
+      - BearerAuth: []
+      summary: List department members
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.AddMemberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add member to department
+      tags:
+      - Organization
+  /departments/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove member from department
+      tags:
+      - Organization
+  /groups:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field
+        in: query
+        name: sort
+        type: string
+      - description: Search by name
+        in: query
+        name: q
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.GroupsPage'
+      security:
+      - BearerAuth: []
+      summary: List groups
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Group payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.CreateGroupInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/org.Group'
+      security:
+      - BearerAuth: []
+      summary: Create group
+      tags:
+      - Organization
+  /groups/{id}:
+    get:
+      parameters:
+      - description: Group UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Group'
+      security:
+      - BearerAuth: []
+      summary: Get group by ID
+      tags:
+      - Organization
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Group UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Group update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.UpdateGroupInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Group'
+      security:
+      - BearerAuth: []
+      summary: Update group
+      tags:
+      - Organization
+  /groups/{id}/members:
+    get:
+      parameters:
+      - description: Group UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.MembersPage'
+      security:
+      - BearerAuth: []
+      summary: List group members
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Group UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.AddMemberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add member to group
+      tags:
+      - Organization
+  /groups/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Group UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove member from group
+      tags:
+      - Organization
+  /imports:
+    post:
+      consumes:
+      - multipart/form-data
+      parameters:
+      - description: Excel workbook (.xlsx, max 10 MiB)
+        in: formData
+        name: file
+        required: true
+        type: file
+      - description: Optional JSON map of logical sheet names to workbook sheet names
+        in: formData
+        name: mapping
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/imports.ImportBatch'
+      security:
+      - BearerAuth: []
+      summary: Upload Cohort 1 Excel workbook (.xlsx) for validation and dry-run report
+        (admin only)
+      tags:
+      - Imports
+  /imports/{id}:
+    get:
+      parameters:
+      - description: Import Batch UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/imports.ImportBatch'
+      security:
+      - BearerAuth: []
+      summary: Get import dry-run or reconciliation report (admin only)
+      tags:
+      - Imports
+  /imports/{id}/commit:
+    post:
+      parameters:
+      - description: Import Batch UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/imports.ImportBatch'
+      security:
+      - BearerAuth: []
+      summary: Commit a validated dry-run import batch in a single transaction (admin
+        only)
+      tags:
+      - Imports
+  /imports/{id}/rollback:
+    post:
+      parameters:
+      - description: Import Batch UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/imports.ImportBatch'
+      security:
+      - BearerAuth: []
+      summary: Roll back untouched records created by an import batch (admin only)
+      tags:
+      - Imports
+  /me:
+    get:
+      description: Returns the profile of the caller identified by the verified JWT
+        access token.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.UserProfile'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Get current authenticated user
+      tags:
+      - Auth
+  /me/missing-logs:
+    get:
+      parameters:
+      - description: Start date (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: End date (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.MissingLogsResponse'
+      security:
+      - BearerAuth: []
+      summary: Detect missing daily work logs on working days (FR-LOG-05)
+      tags:
+      - WorkLogs
+  /me/notification-prefs:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/notifications.NotificationPref'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List caller's notification preferences per channel and event
+      tags:
+      - Notifications
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Notification preference payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/notifications.UpsertPrefInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notifications.NotificationPref'
+      security:
+      - BearerAuth: []
+      summary: Set notification preference for an event and channel (security notices
+        locked ON)
+      tags:
+      - Notifications
+  /me/notifications:
+    get:
+      parameters:
+      - description: Return only unread notifications
+        in: query
+        name: unreadOnly
+        type: boolean
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notifications.NotificationsPage'
+      security:
+      - BearerAuth: []
+      summary: List caller's in-app notifications with unread count
+      tags:
+      - Notifications
+  /me/notifications/{id}/read:
+    patch:
+      parameters:
+      - description: Notification UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/notifications.NotificationItem'
+      security:
+      - BearerAuth: []
+      summary: Mark a notification as read
+      tags:
+      - Notifications
+  /me/notifications/read-all:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              format: int64
+              type: integer
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mark all caller notifications as read
+      tags:
+      - Notifications
+  /me/penalties:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.MyPenaltiesPage'
+      security:
+      - BearerAuth: []
+      summary: List caller's own penalties subject to evaluation visibility policy
+        (FR-EVL-11)
+      tags:
+      - Penalties
+  /me/permissions:
+    get:
+      description: Returns the signed-in user's scoped role grants and deduplicated
+        permissions.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.EffectivePermissions'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Get caller's effective permissions
+      tags:
+      - RBAC
+  /me/tasks:
+    get:
+      parameters:
+      - description: View filter (all, today, week, overdue)
+        in: query
+        name: view
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort column (dueDate, priority, status, createdAt)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.TasksPage'
+      security:
+      - BearerAuth: []
+      summary: List tasks assigned to the current user
+      tags:
+      - Tasks
+  /me/work-logs:
+    get:
+      parameters:
+      - description: Filter by task UUID
+        in: query
+        name: taskId
+        type: string
+      - description: Start date (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: End date (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLogsPage'
+      security:
+      - BearerAuth: []
+      summary: List caller's own work logs
+      tags:
+      - WorkLogs
+  /penalties:
+    get:
+      parameters:
+      - description: Filter by project UUID
+        in: query
+        name: projectId
+        type: string
+      - description: Filter by assignee user UUID
+        in: query
+        name: userId
+        type: string
+      - description: Filter by status (PROPOSED, APPLIED, WAIVED)
+        in: query
+        name: status
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort column (createdAt, updatedAt, daysLate, amount, status)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.ScoreAdjustmentsPage'
+      security:
+      - BearerAuth: []
+      summary: List scoped late-submission penalties (evaluator only)
+      tags:
+      - Penalties
+  /penalties/{id}/apply:
+    post:
+      parameters:
+      - description: Score Adjustment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.ScoreAdjustment'
+      security:
+      - BearerAuth: []
+      summary: Apply a proposed late-submission penalty (evaluator only)
+      tags:
+      - Penalties
+  /penalties/{id}/waive:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Score Adjustment UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Written waive reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/penalties.WaivePenaltyInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.ScoreAdjustment'
+      security:
+      - BearerAuth: []
+      summary: Waive a late-submission penalty with a written reason (evaluator only)
+      tags:
+      - Penalties
+  /penalty-policies:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort column (name, createdAt, updatedAt, active)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.PenaltyPoliciesPage'
+      security:
+      - BearerAuth: []
+      summary: List late-submission penalty policies (admin only)
+      tags:
+      - Penalties
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Penalty policy payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/penalties.CreatePolicyInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/penalties.PenaltyPolicy'
+      security:
+      - BearerAuth: []
+      summary: Create late-submission penalty policy (admin only)
+      tags:
+      - Penalties
+  /penalty-policies/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Policy UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Policy update payload (version required)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/penalties.UpdatePolicyInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/penalties.PenaltyPolicy'
+      security:
+      - BearerAuth: []
+      summary: Update late-submission penalty policy (admin only)
+      tags:
+      - Penalties
+  /programs:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field
+        in: query
+        name: sort
+        type: string
+      - description: Search by name
+        in: query
+        name: q
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.ProgramsPage'
+      security:
+      - BearerAuth: []
+      summary: List programs
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Program payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.CreateProgramInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/org.Program'
+      security:
+      - BearerAuth: []
+      summary: Create program
+      tags:
+      - Organization
+  /programs/{id}:
+    get:
+      parameters:
+      - description: Program UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Program'
+      security:
+      - BearerAuth: []
+      summary: Get program by ID
+      tags:
+      - Organization
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Program UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Program update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.UpdateProgramInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Program'
+      security:
+      - BearerAuth: []
+      summary: Update program
+      tags:
+      - Organization
+  /programs/{id}/members:
+    get:
+      parameters:
+      - description: Program UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.MembersPage'
+      security:
+      - BearerAuth: []
+      summary: List program members
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Program UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.AddMemberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add member to program
+      tags:
+      - Organization
+  /programs/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Program UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove member from program
+      tags:
+      - Organization
+  /project-categories:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.CategoriesPage'
+      security:
+      - BearerAuth: []
+      summary: List project categories
+      tags:
+      - Projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Category payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.CreateCategoryInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/projects.Category'
+      security:
+      - BearerAuth: []
+      summary: Create project category
+      tags:
+      - Projects
+  /project-categories/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Category UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Category update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.UpdateCategoryInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.Category'
+      security:
+      - BearerAuth: []
+      summary: Update project category
+      tags:
+      - Projects
+  /projects:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field (name, key, status, createdAt)
+        in: query
+        name: sort
+        type: string
+      - description: Search by name or key
+        in: query
+        name: q
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      - description: Filter by category UUID
+        in: query
+        name: categoryId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.ProjectsPage'
+      security:
+      - BearerAuth: []
+      summary: List accessible projects
+      tags:
+      - Projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.CreateProjectInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/projects.Project'
+      security:
+      - BearerAuth: []
+      summary: Create project
+      tags:
+      - Projects
+  /projects/{id}:
+    delete:
+      description: Archives the project instead of deleting once it has tasks (FR-PRJ-10).
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.DeleteProjectResult'
+      security:
+      - BearerAuth: []
+      summary: Archive or delete project
+      tags:
+      - Projects
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.Project'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Get project by ID
+      tags:
+      - Projects
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Project update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.UpdateProjectInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.Project'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Update project
+      tags:
+      - Projects
+  /projects/{id}/members:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.ProjectMembersPage'
+      security:
+      - BearerAuth: []
+      summary: List project members
+      tags:
+      - Projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Member and role
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.AddProjectMemberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/projects.ProjectMember'
+      security:
+      - BearerAuth: []
+      summary: Add project member with project role
+      tags:
+      - Projects
+  /projects/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove member from project
+      tags:
+      - Projects
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      - description: Role update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.UpdateProjectMemberInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.ProjectMember'
+      security:
+      - BearerAuth: []
+      summary: Update project member role
+      tags:
+      - Projects
+  /projects/{id}/milestones:
+    get:
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.MilestonesPage'
+      security:
+      - BearerAuth: []
+      summary: List project milestones
+      tags:
+      - Projects
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Milestone payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.CreateMilestoneInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/projects.Milestone'
+      security:
+      - BearerAuth: []
+      summary: Create milestone
+      tags:
+      - Projects
+  /projects/{id}/milestones/{milestoneId}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Project UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Milestone UUID
+        in: path
+        name: milestoneId
+        required: true
+        type: string
+      - description: Milestone update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/projects.UpdateMilestoneInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/projects.Milestone'
+      security:
+      - BearerAuth: []
+      summary: Update milestone
+      tags:
+      - Projects
+  /roles:
+    get:
+      description: Lists system and organization custom roles with permissions.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.RolesListResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: List roles
+      tags:
+      - RBAC
+    post:
+      consumes:
+      - application/json
+      description: Creates an organization-scoped custom role with permission mappings.
+      parameters:
+      - description: Role payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/rbac.CreateRoleInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/rbac.Role'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Create a custom role
+      tags:
+      - RBAC
+  /roles/{id}:
+    get:
+      parameters:
+      - description: Role UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.Role'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Get role by ID
+      tags:
+      - RBAC
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Role UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Updated fields
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/rbac.UpdateRoleInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.Role'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Update custom role
+      tags:
+      - RBAC
+  /tasks:
+    get:
+      parameters:
+      - description: Filter by project UUID
+        in: query
+        name: projectId
+        type: string
+      - description: Filter by status (TODO, IN_PROGRESS, BLOCKED, DONE)
+        in: query
+        name: status
+        type: string
+      - description: Filter by priority (CRITICAL, HIGH, MEDIUM, LOW)
+        in: query
+        name: priority
+        type: string
+      - description: Search by title or task key
+        in: query
+        name: q
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort column (createdAt, updatedAt, dueDate, priority, status,
+          title, seq)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.TasksPage'
+      security:
+      - BearerAuth: []
+      summary: List tasks
+      tags:
+      - Tasks
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.CreateTaskInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/tasks.Task'
+      security:
+      - BearerAuth: []
+      summary: Create task or subtask
+      tags:
+      - Tasks
+  /tasks/{id}:
+    delete:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Archive task
+      tags:
+      - Tasks
+    get:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.Task'
+      security:
+      - BearerAuth: []
+      summary: Get task details
+      tags:
+      - Tasks
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Task update payload (version required)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.UpdateTaskInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.Task'
+      security:
+      - BearerAuth: []
+      summary: Update task
+      tags:
+      - Tasks
+  /tasks/{id}/activity:
+    get:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/collaboration.ActivityPage'
+      security:
+      - BearerAuth: []
+      summary: List combined task history and comment activity feed
+      tags:
+      - Collaboration
+  /tasks/{id}/assignees:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Assignment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.AssignTaskInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/tasks.TaskAssignee'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: Assign users to a task using one of the 7 assignment modes
+      tags:
+      - Tasks
+  /tasks/{id}/assignees/{userId}:
+    delete:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Assignee User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Remove or withdraw an assignee from a task
+      tags:
+      - Tasks
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Assignee User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      - description: Assignee status/progress
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.UpdateAssigneeStatusInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.Task'
+      security:
+      - BearerAuth: []
+      summary: Update an assignee's status or progress on a task
+      tags:
+      - Tasks
+  /tasks/{id}/checklists:
+    get:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/tasks.ChecklistItem'
+            type: array
+      security:
+      - BearerAuth: []
+      summary: List checklist items for a task
+      tags:
+      - Tasks
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checklist item payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.CreateChecklistInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/tasks.ChecklistItem'
+      security:
+      - BearerAuth: []
+      summary: Create checklist item
+      tags:
+      - Tasks
+  /tasks/{id}/checklists/{itemId}:
+    delete:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checklist Item UUID
+        in: path
+        name: itemId
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Delete checklist item
+      tags:
+      - Tasks
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Checklist Item UUID
+        in: path
+        name: itemId
+        required: true
+        type: string
+      - description: Checklist item update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.UpdateChecklistInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.ChecklistItem'
+      security:
+      - BearerAuth: []
+      summary: Update checklist item
+      tags:
+      - Tasks
+  /tasks/{id}/comments:
+    get:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/collaboration.CommentsPage'
+      security:
+      - BearerAuth: []
+      summary: List comments on a task
+      tags:
+      - Collaboration
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/collaboration.CreateCommentInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/collaboration.Comment'
+      security:
+      - BearerAuth: []
+      summary: Post a comment with optional @mentions on a task
+      tags:
+      - Collaboration
+  /tasks/{id}/history:
+    get:
+      parameters:
+      - description: Task UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.TaskHistoryPage'
+      security:
+      - BearerAuth: []
+      summary: List task change history
+      tags:
+      - Tasks
+  /tasks/bulk:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Bulk update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/tasks.BulkUpdateTasksInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/tasks.BulkUpdateResult'
+      security:
+      - BearerAuth: []
+      summary: Bulk update tasks
+      tags:
+      - Tasks
+  /teams:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field
+        in: query
+        name: sort
+        type: string
+      - description: Search by name
+        in: query
+        name: q
+        type: string
+      - description: Filter by department UUID
+        in: query
+        name: departmentId
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.TeamsPage'
+      security:
+      - BearerAuth: []
+      summary: List teams
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.CreateTeamInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/org.Team'
+      security:
+      - BearerAuth: []
+      summary: Create team
+      tags:
+      - Organization
+  /teams/{id}:
+    get:
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Team'
+      security:
+      - BearerAuth: []
+      summary: Get team by ID
+      tags:
+      - Organization
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Team update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.UpdateTeamInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Team'
+      security:
+      - BearerAuth: []
+      summary: Update team
+      tags:
+      - Organization
+  /teams/{id}/members:
+    get:
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.MembersPage'
+      security:
+      - BearerAuth: []
+      summary: List team members
+      tags:
+      - Organization
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.AddMemberInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add member to team
+      tags:
+      - Organization
+  /teams/{id}/members/{userId}:
+    delete:
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User UUID
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove member from team
+      tags:
+      - Organization
+  /time-entries:
+    get:
+      parameters:
+      - description: Filter by task UUID
+        in: query
+        name: taskId
+        type: string
+      - description: Filter by user UUID
+        in: query
+        name: userId
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.TimeEntriesPage'
+      security:
+      - BearerAuth: []
+      summary: List scoped time entries
+      tags:
+      - WorkLogs
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Time entry start payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.CreateTimeEntryInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/worklogs.TimeEntry'
+      security:
+      - BearerAuth: []
+      summary: Start a timer time entry for an assigned task
+      tags:
+      - WorkLogs
+  /time-entries/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Time Entry UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Time entry update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.UpdateTimeEntryInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.TimeEntry'
+      security:
+      - BearerAuth: []
+      summary: Stop or update a time entry
+      tags:
+      - WorkLogs
+  /users:
+    get:
+      description: Lists organization users respecting RBAC visibility rules (guests
+        denied; team leads scoped to teammates).
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort field (fullName, email, status, createdAt)
+        in: query
+        name: sort
+        type: string
+      - description: Search name, email, or job title
+        in: query
+        name: q
+        type: string
+      - description: Filter by status (INVITED, ACTIVE, ON_LEAVE, DEACTIVATED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.UsersPage'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: People directory
+      tags:
+      - Users
+  /users/{id}:
+    get:
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.UserRecord'
+      security:
+      - BearerAuth: []
+      summary: Get user by ID
+      tags:
+      - Users
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: User update
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.UpdateUserInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.UserRecord'
+      security:
+      - BearerAuth: []
+      summary: Update user profile or status
+      tags:
+      - Users
+  /users/{id}/deactivate:
+    post:
+      description: Marks user DEACTIVATED and revokes active refresh sessions without
+        deleting history (FR-ORG-08).
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.UserRecord'
+      security:
+      - BearerAuth: []
+      summary: Deactivate user
+      tags:
+      - Users
+  /users/{id}/roles:
+    get:
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.UserRolesResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: List user role assignments
+      tags:
+      - RBAC
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Role assignment
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/rbac.AssignUserRoleInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/rbac.UserRoleAssignment'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Assign a scoped role to a user
+      tags:
+      - RBAC
+  /users/{id}/roles/{assignmentId}:
+    delete:
+      parameters:
+      - description: User UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Assignment UUID
+        in: path
+        name: assignmentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Remove a user role assignment
+      tags:
+      - RBAC
+  /work-logs:
+    get:
+      parameters:
+      - description: Filter by task UUID
+        in: query
+        name: taskId
+        type: string
+      - description: Filter by user UUID
+        in: query
+        name: userId
+        type: string
+      - description: Start date (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: End date (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      - description: Sort column (logDate, hours, status, createdAt)
+        in: query
+        name: sort
+        type: string
+      - description: Sort direction (asc, desc)
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLogsPage'
+      security:
+      - BearerAuth: []
+      summary: List scoped work logs
+      tags:
+      - WorkLogs
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work log payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.CreateWorkLogInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/worklogs.WorkLog'
+      security:
+      - BearerAuth: []
+      summary: Create daily work log (assign-only BR-05, 0.25h steps, <=24h/day)
+      tags:
+      - WorkLogs
+  /work-logs/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work Log UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Work log update payload (version required)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.UpdateWorkLogInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLog'
+      security:
+      - BearerAuth: []
+      summary: Update existing work log within edit window and open work period
+      tags:
+      - WorkLogs
+  /work-periods:
+    get:
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkPeriodsPage'
+      security:
+      - BearerAuth: []
+      summary: List work periods (OPEN, IN_REVIEW, FINALIZED)
+      tags:
+      - WorkLogs
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work period payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.CreateWorkPeriodInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/worklogs.WorkPeriod'
+      security:
+      - BearerAuth: []
+      summary: Create lockable work period
+      tags:
+      - WorkLogs
+  /work-periods/{id}:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work Period UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Work period state transition
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.UpdateWorkPeriodInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkPeriod'
+      security:
+      - BearerAuth: []
+      summary: Finalize or reopen a work period (reopen requires written reason)
+      tags:
+      - WorkLogs
+securityDefinitions:
+  BearerAuth:
+    description: Provide "Bearer <access_token>" (or use httpOnly cookies set on sign-in).
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

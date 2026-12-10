@@ -1,21 +1,121 @@
 'use client';
 
-import { Bell, CheckCircle2, Mail, MessageSquare, ShieldAlert } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, Check, ChevronLeft, ChevronRight, Lock, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { useWmpStore } from '@/lib/store/wmpStore';
+import { ApiClientError } from '@/lib/api/client';
+import {
+  type ApiNotificationPref,
+  notificationsApi,
+  resolveNotificationHref,
+} from '@/lib/api/notifications';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import { formatTimestampAddis } from '@/lib/utils/dates';
+
+const EVENT_TYPE_OPTIONS = [
+  { value: 'TASK_ASSIGNED', label: 'Task Assigned' },
+  { value: 'TASK_OVERDUE', label: 'Task Overdue / Deadline' },
+  { value: 'WORKLOG_REMINDER', label: 'Missing Work Log Reminder' },
+  { value: 'COMMENT_MENTION', label: 'Comment & @Mention' },
+  { value: 'PENALTY_NOTICE', label: 'Late-Submission Penalty Notice' },
+] as const;
 
 export default function NotificationsPage() {
-  const notifications = useWmpStore((s) => s.notifications);
-  const markRead = useWmpStore((s) => s.markNotificationRead);
-  const markAllRead = useWmpStore((s) => s.markAllNotificationsRead);
+  const queryClient = useQueryClient();
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const [tab, setTab] = useState<'INBOX' | 'PREFS' | 'DELIVERY' | 'TEMPLATES'>('INBOX');
+  const [tab, setTab] = useState<'INBOX' | 'PREFS'>('INBOX');
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [page, setPage] = useState(1);
+
+  // Upsert preference form state
+  const [channel, setChannel] = useState('IN_APP');
+  const [eventType, setEventType] = useState('TASK_ASSIGNED');
+  const [enabled, setEnabled] = useState(true);
   const [quietStart, setQuietStart] = useState('21:00');
   const [quietEnd, setQuietEnd] = useState('07:30');
-  const [digest, setDigest] = useState('DAILY');
-  const [tplLang, setTplLang] = useState<'en' | 'am'>('en');
+  const [digestFrequency, setDigestFrequency] = useState('DAILY');
+
+  const notificationsQuery = useQuery({
+    queryKey: queryKeys.notifications({ unreadOnly, page, pageSize: 20 }),
+    queryFn: () => notificationsApi.list({ unreadOnly, page, pageSize: 20 }),
+  });
+
+  const prefsQuery = useQuery({
+    queryKey: queryKeys.notificationPrefs,
+    queryFn: () => notificationsApi.listPrefs(),
+    enabled: tab === 'PREFS',
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => notificationsApi.markRead(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['me', 'notifications'] });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to mark notification read.',
+      });
+    },
+  });
+
+  const markAllMutation = useMutation({
+    mutationFn: () => notificationsApi.markAllRead(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['me', 'notifications'] });
+      pushToast({ kind: 'success', title: 'All notifications marked read' });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to mark all read.',
+      });
+    },
+  });
+
+  const upsertPrefMutation = useMutation({
+    mutationFn: (input: {
+      channel: string;
+      eventType: string;
+      enabled: boolean;
+      quietStart?: string;
+      quietEnd?: string;
+      digestFrequency?: string;
+    }) => notificationsApi.upsertPref(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.notificationPrefs });
+      pushToast({ kind: 'success', title: 'Notification preference saved' });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to save preference.',
+      });
+    },
+  });
+
+  const items = notificationsQuery.data?.items ?? [];
+  const total = notificationsQuery.data?.total ?? 0;
+  const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 20));
+  const prefs = prefsQuery.data ?? [];
+
+  const handleToggleExistingPref = (pref: ApiNotificationPref) => {
+    if (!pref.channel || !pref.eventType || upsertPrefMutation.isPending) return;
+    upsertPrefMutation.mutate({
+      channel: pref.channel,
+      eventType: pref.eventType,
+      enabled: !pref.enabled,
+      quietStart: pref.quietStart,
+      quietEnd: pref.quietEnd,
+      digestFrequency: pref.digestFrequency,
+    });
+  };
 
   return (
     <AppShell breadcrumb={['Notifications']}>
@@ -23,16 +123,18 @@ export default function NotificationsPage() {
         <div>
           <h1 className="font-headline text-headline-lg text-on-surface">Notifications</h1>
           <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            In-app notification center, quiet hours, delivery queue, and localized templates (FR-NTF-01 to FR-NTF-09).
+            In-app notification inbox ({unreadCount} unread), security notices, and delivery preferences.
           </p>
         </div>
         {tab === 'INBOX' && (
           <button
             type="button"
-            onClick={() => markAllRead()}
-            className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md"
+            disabled={unreadCount === 0 || markAllMutation.isPending}
+            onClick={() => markAllMutation.mutate()}
+            className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center gap-1.5 disabled:opacity-50"
           >
-            Mark all read
+            <Check className="w-4 h-4" />
+            {markAllMutation.isPending ? 'Marking...' : 'Mark all read'}
           </button>
         )}
       </div>
@@ -40,10 +142,8 @@ export default function NotificationsPage() {
       <nav className="flex items-center gap-1 border-b border-border overflow-x-auto">
         {(
           [
-            { id: 'INBOX', label: 'Notification Center' },
+            { id: 'INBOX', label: `Notification Center (${unreadCount})` },
             { id: 'PREFS', label: 'Preferences & Quiet Hours' },
-            { id: 'DELIVERY', label: 'Delivery Queue' },
-            { id: 'TEMPLATES', label: 'Message Templates' },
           ] as const
         ).map((t) => (
           <button
@@ -51,7 +151,9 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setTab(t.id)}
             className={`px-3 py-2 font-label text-label-md border-b-2 whitespace-nowrap ${
-              tab === t.id ? 'border-primary text-primary' : 'border-transparent text-text-secondary hover:text-on-surface'
+              tab === t.id
+                ? 'border-primary text-primary'
+                : 'border-transparent text-text-secondary hover:text-on-surface'
             }`}
           >
             {t.label}
@@ -60,114 +162,318 @@ export default function NotificationsPage() {
       </nav>
 
       {tab === 'INBOX' && (
-        <section className="bg-surface border border-border rounded-md divide-y divide-border">
-          {notifications.map((n) => (
-            <div key={n.id} className={`p-gutter-md flex items-start justify-between gap-3 ${n.read ? '' : 'bg-primary-tint/20'}`}>
-              <div className="flex items-start gap-3">
-                <Bell className="w-4 h-4 text-primary mt-1 shrink-0" />
-                <div>
-                  <div className="font-title text-title-sm text-on-surface">{n.title}</div>
-                  <p className="font-body text-body-sm text-text-secondary mt-0.5">{n.body}</p>
-                  <div className="flex items-center gap-3 mt-1 text-label-sm text-text-muted">
-                    <span>Channel: {n.channel}</span>
-                    {n.taskId && (
-                      <Link href={`/tasks/${n.taskId}`} className="text-primary hover:underline font-mono">
-                        Open {n.taskKey}
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              </div>
-              {!n.read && (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded border border-border bg-surface-subtle p-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setUnreadOnly(false);
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded-sm font-label text-label-sm ${
+                  !unreadOnly ? 'bg-surface text-on-surface shadow-xs' : 'text-text-secondary'
+                }`}
+              >
+                All ({total})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUnreadOnly(true);
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded-sm font-label text-label-sm ${
+                  unreadOnly ? 'bg-surface text-on-surface shadow-xs' : 'text-text-secondary'
+                }`}
+              >
+                Unread ({unreadCount})
+              </button>
+            </div>
+          </div>
+
+          {notificationsQuery.isLoading ? (
+            <LoadingState message="Loading notifications..." />
+          ) : notificationsQuery.isError ? (
+            <EmptyState
+              title="Could not load notifications"
+              description={
+                notificationsQuery.error instanceof ApiClientError
+                  ? notificationsQuery.error.title
+                  : 'An error occurred while loading notifications.'
+              }
+              action={
                 <button
                   type="button"
-                  onClick={() => markRead(n.id)}
-                  className="px-2.5 py-1 rounded border border-border bg-surface text-label-sm hover:bg-surface-subtle shrink-0"
+                  onClick={() => notificationsQuery.refetch()}
+                  className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md"
                 >
-                  Mark read
+                  Try again
                 </button>
+              }
+            />
+          ) : items.length === 0 ? (
+            <EmptyState
+              title={unreadOnly ? 'No unread notifications' : 'No notifications yet'}
+              description={
+                unreadOnly
+                  ? 'You have read all your notifications.'
+                  : 'Task assignments, overdue alerts, and penalty updates will appear here.'
+              }
+            />
+          ) : (
+            <section className="bg-surface border border-border rounded-md divide-y divide-border">
+              {items.map((n) => {
+                const isUnread = !n.readAt;
+                const href = resolveNotificationHref(n);
+                return (
+                  <div
+                    key={n.id}
+                    className={`p-gutter-md flex flex-wrap items-start justify-between gap-3 ${
+                      isUnread ? 'bg-primary-tint/20' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <Bell className="w-4 h-4 text-primary mt-1 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-title text-title-sm text-on-surface">{n.title}</span>
+                          {n.isSecurity && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-tint text-on-warning-tint font-label text-label-sm">
+                              <Lock className="w-3 h-3" /> Security Notice
+                            </span>
+                          )}
+                          {isUnread && (
+                            <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label text-label-sm">
+                              Unread
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-body text-body-sm text-text-secondary mt-0.5 whitespace-pre-wrap">
+                          {n.body}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 mt-1.5 text-label-sm text-text-muted">
+                          <span>Channel: {n.channel || 'IN_APP'}</span>
+                          {n.eventType && <span>Event: {n.eventType}</span>}
+                          <span>{formatTimestampAddis(n.createdAt)}</span>
+                          {href && (
+                            <Link href={href} className="text-primary hover:underline font-label">
+                              View related item
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {isUnread && n.id && (
+                      <button
+                        type="button"
+                        disabled={markReadMutation.isPending}
+                        onClick={() => markReadMutation.mutate(n.id!)}
+                        className="px-2.5 py-1 rounded border border-border bg-surface text-label-sm hover:bg-surface-subtle shrink-0 disabled:opacity-50"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              {total > 20 && (
+                <div className="px-4 py-3 flex items-center justify-between text-label-sm text-text-secondary">
+                  <span className="tabular-nums">
+                    Page {page} of {totalPages} ({total} total)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="h-8 px-2.5 rounded border border-border-strong bg-surface disabled:opacity-50 inline-flex items-center gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="h-8 px-2.5 rounded border border-border-strong bg-surface disabled:opacity-50 inline-flex items-center gap-1"
+                    >
+                      Next <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               )}
-            </div>
-          ))}
-        </section>
+            </section>
+          )}
+        </div>
       )}
 
       {tab === 'PREFS' && (
-        <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4 max-w-2xl">
+        <div className="flex flex-col gap-gutter-md max-w-3xl">
           <div className="p-3 rounded border border-border bg-surface-subtle flex items-center gap-2 text-body-sm text-text-secondary">
             <ShieldAlert className="w-4 h-4 text-primary shrink-0" />
-            <span>Security notices cannot be turned off (BR-12).</span>
+            <span>Security and mandatory audit notices remain locked ON regardless of channel toggles.</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block font-label text-label-md mb-1">Quiet Hours Start</label>
-              <input type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong" />
-            </div>
-            <div>
-              <label className="block font-label text-label-md mb-1">Quiet Hours End</label>
-              <input type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong" />
-            </div>
-            <div>
-              <label className="block font-label text-label-md mb-1">Digest Cadence</label>
-              <select value={digest} onChange={(e) => setDigest(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong text-body-sm">
-                <option value="DAILY">Daily summary (18:00 EAT)</option>
-                <option value="WEEKLY">Weekly summary (Fri 17:00)</option>
-                <option value="OFF">Disabled</option>
-              </select>
-            </div>
-          </div>
-        </section>
-      )}
 
-      {tab === 'DELIVERY' && (
-        <section className="bg-surface border border-border rounded-md overflow-x-auto">
-          <table className="w-full min-w-[600px] text-left border-collapse">
-            <thead className="bg-surface-subtle border-b border-border">
-              <tr>
-                <th className="px-4 py-2.5 font-label text-label-sm text-text-secondary uppercase">Channel</th>
-                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Event</th>
-                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Status</th>
-                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Retries</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border text-body-sm">
-              <tr>
-                <td className="px-4 py-2.5 flex items-center gap-1.5"><Mail className="w-4 h-4 text-primary" /> Email</td>
-                <td className="px-3 py-2.5">Missing work log reminder</td>
-                <td className="px-3 py-2.5 text-success inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Delivered</td>
-                <td className="px-3 py-2.5 font-mono">0</td>
-              </tr>
-              <tr>
-                <td className="px-4 py-2.5 flex items-center gap-1.5"><MessageSquare className="w-4 h-4 text-primary" /> Telegram</td>
-                <td className="px-3 py-2.5">ERP-05 Blocker Alert</td>
-                <td className="px-3 py-2.5 text-success inline-flex items-center gap-1"><CheckCircle2 className="w-3.5 h-3.5" /> Delivered</td>
-                <td className="px-3 py-2.5 font-mono">0</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-      )}
+          <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
+            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
+              Update Preference Rule
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (upsertPrefMutation.isPending) return;
+                upsertPrefMutation.mutate({
+                  channel,
+                  eventType,
+                  enabled,
+                  quietStart: quietStart || undefined,
+                  quietEnd: quietEnd || undefined,
+                  digestFrequency: digestFrequency || undefined,
+                });
+              }}
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+            >
+              <div>
+                <label htmlFor="pref-event" className="block font-label text-label-md mb-1">
+                  Event Type
+                </label>
+                <select
+                  id="pref-event"
+                  value={eventType}
+                  onChange={(e) => setEventType(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  {EVENT_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pref-channel" className="block font-label text-label-md mb-1">
+                  Channel
+                </label>
+                <select
+                  id="pref-channel"
+                  value={channel}
+                  onChange={(e) => setChannel(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  <option value="IN_APP">In-App</option>
+                  <option value="EMAIL">Email</option>
+                  <option value="TELEGRAM">Telegram</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pref-digest" className="block font-label text-label-md mb-1">
+                  Digest Cadence
+                </label>
+                <select
+                  id="pref-digest"
+                  value={digestFrequency}
+                  onChange={(e) => setDigestFrequency(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  <option value="IMMEDIATE">Immediate</option>
+                  <option value="DAILY">Daily summary</option>
+                  <option value="WEEKLY">Weekly summary</option>
+                  <option value="OFF">Disabled</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pref-qstart" className="block font-label text-label-md mb-1">
+                  Quiet Hours Start
+                </label>
+                <input
+                  id="pref-qstart"
+                  type="time"
+                  value={quietStart}
+                  onChange={(e) => setQuietStart(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface"
+                />
+              </div>
+              <div>
+                <label htmlFor="pref-qend" className="block font-label text-label-md mb-1">
+                  Quiet Hours End
+                </label>
+                <input
+                  id="pref-qend"
+                  type="time"
+                  value={quietEnd}
+                  onChange={(e) => setQuietEnd(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface"
+                />
+              </div>
+              <div className="flex items-end pb-1">
+                <label className="inline-flex items-center gap-2 font-label text-label-md cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) => setEnabled(e.target.checked)}
+                    className="w-4 h-4 rounded-sm text-primary"
+                  />
+                  <span>Enabled</span>
+                </label>
+              </div>
+              <div className="sm:col-span-3 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={upsertPrefMutation.isPending}
+                  className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md disabled:opacity-50"
+                >
+                  {upsertPrefMutation.isPending ? 'Saving...' : 'Save preference'}
+                </button>
+              </div>
+            </form>
+          </section>
 
-      {tab === 'TEMPLATES' && (
-        <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-3 max-w-2xl">
-          <div className="flex items-center justify-between">
-            <h2 className="font-title text-title-md text-on-surface">Localized Notification Template (FR-NTF-09)</h2>
-            <select value={tplLang} onChange={(e) => setTplLang(e.target.value as 'en' | 'am')} className="h-8 px-2.5 rounded border border-border-strong text-label-sm">
-              <option value="en">English (en)</option>
-              <option value="am">Amharic (am)</option>
-            </select>
-          </div>
-          <textarea
-            rows={4}
-            readOnly
-            value={
-              tplLang === 'en'
-                ? 'Reminder: Your daily work log for {{date}} is still open. Reply with /log {{taskKey}} 2h <activity>.'
-                : 'ማሳሰቢያ፡ የ{{date}} የዕለት ተዕለት የሥራ መዝገብዎ ገና አልተሞላም። /log {{taskKey}} 2h <activity> በመላክ ያስመዝግቡ።'
-            }
-            className="w-full p-3 rounded border border-border-strong bg-surface-subtle text-body-sm"
-          />
-        </section>
+          <section className="bg-surface border border-border rounded-md overflow-hidden">
+            <div className="px-4 py-3 border-b border-border">
+              <h2 className="font-title text-title-sm text-on-surface">
+                Saved Preferences ({prefs.length})
+              </h2>
+            </div>
+            {prefsQuery.isLoading ? (
+              <LoadingState message="Loading saved preferences..." />
+            ) : prefs.length === 0 ? (
+              <p className="p-4 text-body-sm text-text-secondary">
+                Using default notification settings. Save a rule above to customize by channel and event.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {prefs.map((p) => (
+                  <div
+                    key={p.id ?? `${p.channel}-${p.eventType}`}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-body-sm"
+                  >
+                    <div>
+                      <div className="font-label text-label-md text-on-surface">
+                        {p.eventType} · <span className="font-mono text-primary">{p.channel}</span>
+                      </div>
+                      <div className="font-label text-label-sm text-text-secondary">
+                        Digest: {p.digestFrequency || 'Default'} · Quiet: {p.quietStart || '—'}–{p.quietEnd || '—'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={upsertPrefMutation.isPending}
+                      onClick={() => handleToggleExistingPref(p)}
+                      className={`h-8 px-3 rounded border font-label text-label-sm ${
+                        p.enabled
+                          ? 'border-primary bg-primary-tint text-on-primary-tint'
+                          : 'border-border-strong bg-surface text-text-secondary'
+                      }`}
+                    >
+                      {p.enabled ? 'Enabled' : 'Disabled'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </AppShell>
   );

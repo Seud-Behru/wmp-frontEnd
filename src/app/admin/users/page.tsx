@@ -1,26 +1,116 @@
 'use client';
 
-import { Plus, UserMinus } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Search, Shield, Trash2, UserMinus } from 'lucide-react';
 import { useState } from 'react';
+import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { AvatarCircle } from '@/components/ui/Badges';
-import { useWmpStore } from '@/lib/store/wmpStore';
-import type { RoleCode } from '@/lib/types/wmp';
+import { ApiClientError } from '@/lib/api/client';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { rolesApi, usersApi, type UserRecord } from '@/lib/api/users';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+
+function toInitials(name?: string): string {
+  if (!name) return 'U';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export default function AdminUsersPage() {
-  const users = useWmpStore((s) => s.users);
-  const departments = useWmpStore((s) => s.departments);
-  const inviteUser = useWmpStore((s) => s.inviteUser);
-  const deactivateUser = useWmpStore((s) => s.deactivateUser);
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<RoleCode>('MEMBER');
-  const [jobTitle, setJobTitle] = useState('Software Engineer');
-  const [deactivateTarget, setDeactivateTarget] = useState<string | null>(null);
-  const [reassignTo, setReassignTo] = useState('u-teferi');
-  const [banner, setBanner] = useState<string | null>(null);
+  const canManageUsers = hasPermission(permissions, 'users', 'update');
+  const canManageRoles = hasPermission(permissions, 'roles', 'update') || hasPermission(permissions, 'users', 'update');
+
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
+  const [editJobTitle, setEditJobTitle] = useState('');
+  const [editStatus, setEditStatus] = useState('ACTIVE');
+  const [rolesUser, setRolesUser] = useState<UserRecord | null>(null);
+  const [assignRoleId, setAssignRoleId] = useState('');
+  const [deactivateTarget, setDeactivateTarget] = useState<UserRecord | null>(null);
+
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users({ page, pageSize: 20, q, status }),
+    queryFn: () => usersApi.list({ page, pageSize: 20, q: q.trim() || undefined, status: status || undefined }),
+  });
+
+  const rolesQuery = useQuery({
+    queryKey: queryKeys.roles,
+    queryFn: () => rolesApi.list(),
+    enabled: canManageRoles,
+  });
+
+  const userRolesQuery = useQuery({
+    queryKey: rolesUser?.id ? queryKeys.userRoles(rolesUser.id) : ['users', 'none', 'roles'],
+    queryFn: () => usersApi.listRoles(rolesUser!.id!),
+    enabled: Boolean(rolesUser?.id),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, jobTitle, userStatus }: { id: string; jobTitle: string; userStatus: string }) =>
+      usersApi.update(id, { jobTitle: jobTitle.trim() || undefined, status: userStatus }),
+    onSuccess: () => {
+      setEditingUser(null);
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      pushToast({ kind: 'success', title: 'User updated' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Update failed' });
+    },
+  });
+
+  const deactivateMutation = useMutation({
+    mutationFn: (id: string) => usersApi.deactivate(id),
+    onSuccess: () => {
+      setDeactivateTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      pushToast({ kind: 'success', title: 'User deactivated (history preserved)' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to deactivate user' });
+    },
+  });
+
+  const assignRoleMutation = useMutation({
+    mutationFn: ({ userId, roleId }: { userId: string; roleId: string }) =>
+      usersApi.assignRole(userId, { roleId, scopeType: 'ORG' }),
+    onSuccess: () => {
+      setAssignRoleId('');
+      if (rolesUser?.id) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.userRoles(rolesUser.id) });
+      }
+      pushToast({ kind: 'success', title: 'Role assigned' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to assign role' });
+    },
+  });
+
+  const removeRoleMutation = useMutation({
+    mutationFn: ({ userId, assignmentId }: { userId: string; assignmentId: string }) =>
+      usersApi.removeRole(userId, assignmentId),
+    onSuccess: () => {
+      if (rolesUser?.id) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.userRoles(rolesUser.id) });
+      }
+      pushToast({ kind: 'success', title: 'Role removed' });
+    },
+    onError: (err) => {
+      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to remove role' });
+    },
+  });
+
+  const users = usersQuery.data?.items ?? [];
+  const total = usersQuery.data?.total ?? 0;
 
   return (
     <AppShell breadcrumb={['Administration', 'Users']}>
@@ -28,144 +118,281 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="font-headline text-headline-lg text-on-surface">Users</h1>
           <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            Invite staff (72h single-use link), manage statuses, and reassign tasks on deactivation (FR-ORG-08, FR-TSK-21).
+            Organization directory, status management, role assignments, and history-preserving deactivation.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setInviteOpen(true)}
-          className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md inline-flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" /> Invite User
-        </button>
+        <span className="px-3 py-1.5 rounded bg-surface-subtle border border-border font-label text-label-sm text-text-secondary">
+          New users join via /register + email OTP
+        </span>
       </div>
 
-      {banner && (
-        <div role="status" className="p-3 rounded border border-success bg-success-tint text-on-success-tint font-label text-label-md">
-          {banner}
+      {/* Filters */}
+      <div className="bg-surface border border-border rounded-md p-3 flex flex-wrap items-center gap-2.5">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="search"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search name, email, or job title..."
+            className="w-full h-9 pl-9 pr-3 rounded border border-border-strong bg-surface text-body-sm"
+          />
         </div>
-      )}
+        <select
+          aria-label="Filter by status"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+          className="h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+        >
+          <option value="">All statuses</option>
+          <option value="ACTIVE">Active</option>
+          <option value="INVITED">Invited</option>
+          <option value="ON_LEAVE">On leave</option>
+          <option value="DEACTIVATED">Deactivated</option>
+        </select>
+      </div>
 
-      <section className="bg-surface border border-border rounded-md overflow-x-auto">
-        <table className="w-full min-w-[760px] text-left border-collapse">
-          <thead className="bg-surface-subtle border-b border-border">
-            <tr>
-              <th className="px-4 py-2.5 font-label text-label-sm text-text-secondary uppercase">User</th>
-              <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Role</th>
-              <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Status</th>
-              <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Telegram</th>
-              <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border text-body-sm">
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-2.5">
-                    <AvatarCircle initials={u.initials} size="sm" />
-                    <div>
-                      <div className="font-title text-title-sm text-on-surface">{u.fullName}</div>
-                      <div className="font-body text-body-sm text-text-secondary">{u.email}</div>
-                    </div>
-                  </div>
-                </td>
-                <td className="px-3 py-3 font-label text-label-md">{u.role}</td>
-                <td className="px-3 py-3">
-                  <span
-                    className={`px-2 py-0.5 rounded font-label text-label-sm ${
-                      u.status === 'ACTIVE'
-                        ? 'bg-success-tint text-on-success-tint'
-                        : u.status === 'DEACTIVATED'
-                        ? 'bg-surface-muted text-text-secondary'
-                        : 'bg-warning-tint text-on-warning-tint'
-                    }`}
-                  >
-                    {u.status}
-                  </span>
-                </td>
-                <td className="px-3 py-3 font-mono text-label-sm text-text-secondary">
-                  {u.telegramLinked ? u.telegramHandle : 'Unlinked'}
-                </td>
-                <td className="px-3 py-3">
-                  {u.status !== 'DEACTIVATED' && (
-                    <button
-                      type="button"
-                      onClick={() => setDeactivateTarget(u.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-strong hover:border-danger hover:text-danger font-label text-label-sm"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" /> Deactivate
-                    </button>
-                  )}
-                </td>
+      {usersQuery.isLoading ? (
+        <LoadingState message="Loading users..." />
+      ) : usersQuery.isError ? (
+        <div role="alert" className="p-4 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md">
+          {usersQuery.error instanceof ApiClientError ? usersQuery.error.title : 'Unable to load users.'}
+        </div>
+      ) : users.length === 0 ? (
+        <EmptyState title="No users found" description="Try clearing the search query or status filter." />
+      ) : (
+        <section className="bg-surface border border-border rounded-md overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left border-collapse">
+            <thead className="bg-surface-subtle border-b border-border">
+              <tr>
+                <th className="px-4 py-2.5 font-label text-label-sm text-text-secondary uppercase">User</th>
+                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Job Title</th>
+                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Status</th>
+                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody className="divide-y divide-border text-body-sm">
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <AvatarCircle initials={toInitials(u.fullName)} size="sm" />
+                      <div>
+                        <div className="font-title text-title-sm text-on-surface">{u.fullName}</div>
+                        <div className="font-body text-body-sm text-text-secondary">{u.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-3 text-text-secondary">{u.jobTitle || '—'}</td>
+                  <td className="px-3 py-3">
+                    <span
+                      className={`px-2 py-0.5 rounded font-label text-label-sm ${
+                        u.status === 'ACTIVE'
+                          ? 'bg-success-tint text-on-success-tint'
+                          : u.status === 'DEACTIVATED'
+                          ? 'bg-surface-muted text-text-secondary'
+                          : 'bg-warning-tint text-on-warning-tint'
+                      }`}
+                    >
+                      {u.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canManageUsers && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingUser(u);
+                            setEditJobTitle(u.jobTitle ?? '');
+                            setEditStatus(u.status ?? 'ACTIVE');
+                          }}
+                          className="px-2.5 py-1 rounded border border-border-strong hover:bg-surface-subtle font-label text-label-sm"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {canManageRoles && (
+                        <button
+                          type="button"
+                          onClick={() => setRolesUser(u)}
+                          className="px-2.5 py-1 rounded border border-border-strong hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
+                        >
+                          <Shield className="w-3.5 h-3.5 text-primary" /> Roles
+                        </button>
+                      )}
+                      {canManageUsers && u.status !== 'DEACTIVATED' && (
+                        <button
+                          type="button"
+                          onClick={() => setDeactivateTarget(u)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-border-strong hover:border-danger hover:text-danger font-label text-label-sm"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" /> Deactivate
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
 
-      {inviteOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
-            <h2 className="font-headline text-headline-md text-on-surface">Invite User (FR-AUTH-03)</h2>
-            <input type="text" placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} className="h-9 px-3 rounded border border-border-strong text-body-sm" />
-            <input type="email" placeholder="Work email" value={email} onChange={(e) => setEmail(e.target.value)} className="h-9 px-3 rounded border border-border-strong text-body-sm" />
-            <input type="text" placeholder="Job title" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} className="h-9 px-3 rounded border border-border-strong text-body-sm" />
-            <select value={role} onChange={(e) => setRole(e.target.value as RoleCode)} className="h-9 px-2.5 rounded border border-border-strong text-body-sm">
-              <option value="MEMBER">Member</option>
-              <option value="TEAM_LEAD">Team Lead</option>
-              <option value="MANAGER">Manager</option>
-              <option value="GUEST">Guest</option>
-              <option value="VIEWER">Viewer</option>
-            </select>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setInviteOpen(false)} className="h-9 px-3 rounded border border-border-strong">Cancel</button>
+          <div className="px-4 py-3 border-t border-border flex items-center justify-between text-label-sm text-text-secondary">
+            <span className="tabular-nums">Total: {total}</span>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  if (!fullName || !email) return;
-                  inviteUser({ fullName, email, role, jobTitle, departmentId: departments[0].id });
-                  setBanner(`Invitation sent to ${email} (72-hour single-use link).`);
-                  setFullName('');
-                  setEmail('');
-                  setInviteOpen(false);
-                }}
-                className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded border border-border-strong disabled:opacity-50"
               >
-                Send Invite
+                Previous
+              </button>
+              <span className="tabular-nums">Page {page}</span>
+              <button
+                type="button"
+                disabled={page * 20 >= total}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-2.5 py-1 rounded border border-border-strong disabled:opacity-50"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Edit Modal */}
+      {editingUser && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Edit {editingUser.fullName}</h2>
+            <div>
+              <label className="block font-label text-label-sm mb-1">Job Title</label>
+              <input type="text" value={editJobTitle} onChange={(e) => setEditJobTitle(e.target.value)} className="w-full h-9 px-3 rounded border border-border-strong text-body-sm" />
+            </div>
+            <div>
+              <label className="block font-label text-label-sm mb-1">Status</label>
+              <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className="w-full h-9 px-2.5 rounded border border-border-strong text-body-sm">
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="ON_LEAVE">ON_LEAVE</option>
+                <option value="INVITED">INVITED</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingUser(null)} className="h-9 px-3 rounded border border-border-strong">Cancel</button>
+              <button
+                type="button"
+                disabled={updateMutation.isPending}
+                onClick={() =>
+                  editingUser.id &&
+                  updateMutation.mutate({ id: editingUser.id, jobTitle: editJobTitle, userStatus: editStatus })
+                }
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
+              >
+                Save
               </button>
             </div>
           </div>
         </div>
       )}
 
+      {/* User Roles Modal */}
+      {rolesUser && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Roles — {rolesUser.fullName}</h2>
+            {userRolesQuery.isLoading ? (
+              <LoadingState message="Loading role assignments..." />
+            ) : (
+              <div className="divide-y divide-border border border-border rounded">
+                {(userRolesQuery.data?.items ?? []).length === 0 ? (
+                  <p className="p-3 text-body-sm text-text-secondary">No roles assigned.</p>
+                ) : (
+                  (userRolesQuery.data?.items ?? []).map((a) => (
+                    <div key={a.id} className="px-3 py-2 flex items-center justify-between text-body-sm">
+                      <span>
+                        <strong>{a.roleName}</strong> ({a.scopeType ?? 'ORG'})
+                      </span>
+                      {a.id && rolesUser.id && (
+                        <button
+                          type="button"
+                          onClick={() => removeRoleMutation.mutate({ userId: rolesUser.id!, assignmentId: a.id! })}
+                          className="text-danger p-1 hover:bg-danger-tint/40 rounded"
+                          aria-label="Remove role"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <select
+                value={assignRoleId}
+                onChange={(e) => setAssignRoleId(e.target.value)}
+                className="flex-1 h-9 px-2.5 rounded border border-border-strong text-body-sm"
+              >
+                <option value="">Assign a role...</option>
+                {(rolesQuery.data?.items ?? []).map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!assignRoleId || assignRoleMutation.isPending}
+                onClick={() =>
+                  rolesUser.id &&
+                  assignRoleId &&
+                  assignRoleMutation.mutate({ userId: rolesUser.id, roleId: assignRoleId })
+                }
+                className="h-9 px-3 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-sm"
+              >
+                Assign
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button type="button" onClick={() => setRolesUser(null)} className="h-9 px-4 rounded border border-border-strong">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deactivate Confirmation Modal */}
       {deactivateTarget && (
         <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
-            <h2 className="font-headline text-headline-md text-on-surface">Deactivate &amp; Reassign Open Tasks (FR-ORG-08)</h2>
+            <h2 className="font-headline text-headline-md text-on-surface">
+              Deactivate {deactivateTarget.fullName}?
+            </h2>
             <p className="font-body text-body-sm text-text-secondary">
-              Historical logs, scores, and audit trails are preserved. Select a teammate to receive open tasks:
+              Deactivating revokes active refresh sessions without deleting historical tasks, work logs, or audit records (FR-ORG-08).
             </p>
-            <select value={reassignTo} onChange={(e) => setReassignTo(e.target.value)} className="h-9 px-2.5 rounded border border-border-strong text-body-sm">
-              {users
-                .filter((u) => u.id !== deactivateTarget && u.status === 'ACTIVE')
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName}
-                  </option>
-                ))}
-            </select>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setDeactivateTarget(null)} className="h-9 px-3 rounded border border-border-strong">Cancel</button>
+              <button type="button" onClick={() => setDeactivateTarget(null)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
               <button
                 type="button"
-                onClick={() => {
-                  deactivateUser(deactivateTarget, reassignTo);
-                  setBanner('User deactivated without deleting history; open tasks reassigned.');
-                  setDeactivateTarget(null);
-                }}
-                className="h-9 px-4 rounded bg-danger text-on-danger font-label text-label-md"
+                disabled={deactivateMutation.isPending}
+                onClick={() => deactivateTarget.id && deactivateMutation.mutate(deactivateTarget.id)}
+                className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
               >
-                Deactivate &amp; Reassign
+                Confirm Deactivate
               </button>
             </div>
           </div>

@@ -9,6 +9,7 @@ services:
     environment:
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
+      API_ORIGIN: ${API_ORIGIN:-https://wmp-1.onrender.com}
     restart: unless-stopped
 
   wmp-frontend-dev:
