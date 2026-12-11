@@ -16,10 +16,12 @@ import {
   Layers,
   LogOut,
   Menu,
+  Scale,
   Search,
   Settings,
   Shield,
   ShieldAlert,
+  SlidersHorizontal,
   Upload,
   User as UserIcon,
   Users,
@@ -35,7 +37,7 @@ import { AvatarCircle } from '@/components/ui/Badges';
 import { authApi } from '@/lib/api/auth';
 import { notificationsApi, resolveNotificationHref } from '@/lib/api/notifications';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { hasPermission } from '@/lib/auth/permissions';
+import { hasAnyRole, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useWmpStore } from '@/lib/store/wmpStore';
 
@@ -87,17 +89,27 @@ export function AppShell({
   const canManageRoles = hasPermission(permissions, 'roles', 'read');
   const canImport = hasPermission(permissions, 'imports', 'create') || hasPermission(permissions, 'imports', 'read');
   const canReadReports = hasPermission(permissions, 'reports', 'read') || hasPermission(permissions, 'dashboards', 'read');
+  const canReadPenalties =
+    hasPermission(permissions, 'penalties', 'read') ||
+    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER', 'TEAM_LEAD']);
+  const canManagePenaltyPolicies =
+    hasPermission(permissions, 'penalty_policies', 'read') ||
+    hasPermission(permissions, 'penalty_policies', 'create') ||
+    hasPermission(permissions, 'penalties', 'manage') ||
+    hasAnyRole(permissions, ['OWNER', 'ADMIN']);
 
   const mainNav: NavItem[] = [
     { href: '/', label: 'My Dashboard', icon: LayoutDashboard },
     { href: '/my-tasks', label: 'My Tasks', icon: CheckSquare },
     { href: '/my-work', label: 'My Work', icon: Clock },
+    { href: '/my-penalties', label: 'My Penalties', icon: Scale },
     { href: '/projects', label: 'Projects', icon: FolderKanban },
     { href: '/programs', label: 'Programs', icon: Layers, visible: canReadOrg || !permissions },
     { href: '/milestones', label: 'Milestones', icon: Flag },
     { href: '/teams', label: 'Teams', icon: Users, visible: canReadPeople || !permissions },
     { href: '/work-logs', label: 'Work Logs', icon: Calendar },
     { href: '/workload', label: 'Team Workload', icon: Activity, visible: canReadPeople || !permissions },
+    { href: '/penalties', label: 'Penalties Review', icon: ShieldAlert, visible: canReadPenalties },
     { href: '/reports', label: 'Reports & KPIs', icon: BarChart2, visible: canReadReports || !permissions },
   ];
 
@@ -105,6 +117,7 @@ export function AppShell({
     { href: '/admin/organization', label: 'Organization', icon: Building2, visible: canReadOrg },
     { href: '/admin/users', label: 'Users', icon: Users, visible: canReadPeople },
     { href: '/admin/roles', label: 'Roles & Permissions', icon: Shield, visible: canManageRoles },
+    { href: '/admin/penalty-policies', label: 'Penalty Policies', icon: SlidersHorizontal, visible: canManagePenaltyPolicies },
     { href: '/admin/import', label: 'Data Import', icon: Upload, visible: canImport },
     { href: '/admin/audit', label: 'Audit Log', icon: ShieldAlert, visible: canReadAudit },
   ];
@@ -218,6 +231,12 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-background text-on-background">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded focus:bg-primary focus:text-on-primary focus:font-label focus:text-label-md"
+      >
+        Skip to main content
+      </a>
       <aside className="hidden md:flex w-[250px] shrink-0 bg-surface border-r border-border h-screen sticky top-0 flex-col">
         {sidebarContent}
       </aside>
@@ -277,7 +296,8 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setNotifOpen(!notifOpen)}
-                aria-label="Notifications"
+                aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+                aria-expanded={notifOpen}
                 className="relative w-8 h-8 rounded flex items-center justify-center text-text-secondary hover:bg-surface-subtle hover:text-on-surface"
               >
                 <Bell className="w-4 h-4" />
@@ -358,7 +378,11 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-gutter-md lg:p-gutter-lg max-w-[1280px] w-full mx-auto flex flex-col gap-gutter-lg">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-gutter-md lg:p-gutter-lg max-w-[1280px] w-full mx-auto flex flex-col gap-gutter-lg focus:outline-none"
+        >
           {children}
         </main>
       </div>

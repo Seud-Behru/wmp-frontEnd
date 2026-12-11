@@ -174,3 +174,29 @@ export function AvatarCircle({
     </div>
   );
 }
+
+export function PenaltyStatusBadge({ status }: { status?: string }) {
+  const s = (status ?? 'PROPOSED').toUpperCase();
+  if (s === 'APPLIED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-danger-tint text-on-danger-tint font-label text-label-sm whitespace-nowrap">
+        <AlertCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+        Applied
+      </span>
+    );
+  }
+  if (s === 'WAIVED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-tint text-on-success-tint font-label text-label-sm whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+        Waived
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-tint text-on-warning-tint font-label text-label-sm whitespace-nowrap">
+      <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+      Proposed
+    </span>
+  );
+}

@@ -324,8 +324,12 @@ export function AdvancedAssigneePicker({
       ) : (
         <div className="p-4 flex flex-col gap-3">
           <div className="relative">
+            <label htmlFor="assignee-people-search" className="sr-only">
+              Search people by name, email, or job title
+            </label>
             <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="assignee-people-search"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

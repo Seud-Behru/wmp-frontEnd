@@ -36,10 +36,10 @@ import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import {
   getActiveAssignees,
+  getDaysUntilDue,
   getUserInitials,
   isAssigneeCompletedLate,
   isTaskCompletedLate,
-  isTaskDueToday,
   isTaskOverdue,
   tasksApi,
 } from '@/lib/api/tasks';
@@ -67,6 +67,7 @@ export default function TaskDetailsPage() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [archiveConfirm, setArchiveConfirm] = useState(false);
+  const [confirmDeleteCheckId, setConfirmDeleteCheckId] = useState<string | null>(null);
   const [logModalOpen, setLogModalOpen] = useState(false);
 
   const taskQuery = useQuery({
@@ -309,7 +310,8 @@ export default function TaskDetailsPage() {
 
   const overdue = isTaskOverdue(task);
   const completedLate = isTaskCompletedLate(task);
-  const dueToday = isTaskDueToday(task);
+  const daysUntilDue = getDaysUntilDue(task);
+  const dueSoon = daysUntilDue !== null && daysUntilDue >= 0 && daysUntilDue <= 2;
 
   return (
     <AppShell breadcrumb={[project?.name ?? task.projectKey ?? 'Project', task.key ?? 'Task']}>
@@ -383,16 +385,18 @@ export default function TaskDetailsPage() {
       </div>
 
       {/* Deadline warning for assignees */}
-      {isAssignedToMe && (overdue || dueToday) && (
+      {isAssignedToMe && (overdue || dueSoon) && (
         <div
           role="status"
           className="p-3 rounded-md border border-warning bg-warning-tint text-on-warning-tint font-label text-label-md flex items-center gap-2"
         >
-          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {overdue
               ? `This task is past its due date (${formatCalendarDate(task.dueDate)}). Submit your work or coordinate with your lead as soon as possible.`
-              : `This task is due today (${formatCalendarDate(task.dueDate)}) in Africa/Addis_Ababa time.`}
+              : daysUntilDue === 0
+                ? `This task is due today (${formatCalendarDate(task.dueDate)}) in Africa/Addis_Ababa time.`
+                : `Upcoming deadline: due on ${formatCalendarDate(task.dueDate)} (${daysUntilDue} day(s) remaining in Africa/Addis_Ababa time).`}
           </span>
         </div>
       )}
@@ -477,14 +481,36 @@ export default function TaskDetailsPage() {
                       </span>
                     </label>
                     {canUpdate && item.id && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${item.title}`}
-                        onClick={() => deleteChecklistMutation.mutate(item.id!)}
-                        className="p-1 text-text-muted hover:text-danger rounded"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      confirmDeleteCheckId === item.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteChecklistMutation.mutate(item.id!);
+                              setConfirmDeleteCheckId(null);
+                            }}
+                            className="px-2 py-0.5 rounded bg-danger text-on-danger font-label text-label-sm"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCheckId(null)}
+                            className="px-2 py-0.5 rounded border border-border-strong font-label text-label-sm"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.title}`}
+                          onClick={() => setConfirmDeleteCheckId(item.id!)}
+                          className="p-1 text-text-muted hover:text-danger rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
                     )}
                   </div>
                 ))

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { authApi } from '@/lib/api/auth';
-import { ApiClientError } from '@/lib/api/client';
+import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 
 const registerSchema = z.object({
   fullName: z.string().min(2, 'Enter your full name.'),
@@ -27,6 +27,7 @@ export default function RegisterPage() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
@@ -44,6 +45,7 @@ export default function RegisterPage() {
       }, 900);
     } catch (err) {
       if (err instanceof ApiClientError) {
+        applyApiFieldErrors(err, setError, ['fullName', 'email', 'password']);
         setErrorMsg(err.title);
       } else {
         setErrorMsg('Registration failed. Please try again.');

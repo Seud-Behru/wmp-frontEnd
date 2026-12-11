@@ -8,7 +8,7 @@ import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { authApi } from '@/lib/api/auth';
-import { ApiClientError } from '@/lib/api/client';
+import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 
 const resetSchema = z.object({
   email: z.string().email('Enter a valid email address.'),
@@ -30,6 +30,7 @@ function ResetPasswordInner() {
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors },
   } = useForm<ResetForm>({
     resolver: zodResolver(resetSchema),
@@ -46,6 +47,7 @@ function ResetPasswordInner() {
       setStatusMsg(res.message || 'Password updated. Redirecting to sign in...');
       setTimeout(() => router.push('/login'), 900);
     } catch (err) {
+      applyApiFieldErrors(err, setError, ['email', 'code', 'newPassword']);
       setErrorMsg(err instanceof ApiClientError ? err.title : 'Could not reset password.');
     } finally {
       setSubmitting(false);

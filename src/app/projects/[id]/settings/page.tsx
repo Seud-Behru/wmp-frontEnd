@@ -40,6 +40,8 @@ export default function ProjectMembersSettingsPage() {
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [newMemberId, setNewMemberId] = useState('');
   const [newRoleId, setNewRoleId] = useState('');
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ userId: string; name: string } | null>(null);
+  const [archiveConfirm, setArchiveConfirm] = useState(false);
 
   const projectQuery = useQuery({
     queryKey: queryKeys.project(params.id),
@@ -232,7 +234,7 @@ export default function ProjectMembersSettingsPage() {
                   {canUpdateProject && m.userId && (
                     <button
                       type="button"
-                      onClick={() => removeMemberMutation.mutate(m.userId!)}
+                      onClick={() => setRemoveMemberTarget({ userId: m.userId!, name: m.fullName || m.email || 'this member' })}
                       aria-label={`Remove ${m.fullName}`}
                       className="p-1.5 rounded text-text-muted hover:text-danger"
                     >
@@ -324,11 +326,7 @@ export default function ProjectMembersSettingsPage() {
               <button
                 type="button"
                 disabled={archiveMutation.isPending}
-                onClick={() => {
-                  if (window.confirm(`Archive project "${project.name}"?`)) {
-                    archiveMutation.mutate();
-                  }
-                }}
+                onClick={() => setArchiveConfirm(true)}
                 className="h-9 px-3 rounded border border-danger text-danger hover:bg-danger-tint font-label text-label-sm"
               >
                 Archive Project
@@ -345,6 +343,60 @@ export default function ProjectMembersSettingsPage() {
           )}
         </section>
       </div>
+
+      {removeMemberTarget && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Remove project member?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Remove <strong>{removeMemberTarget.name}</strong> from {project.name}?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setRemoveMemberTarget(null)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removeMemberMutation.isPending}
+                onClick={() => {
+                  removeMemberMutation.mutate(removeMemberTarget.userId);
+                  setRemoveMemberTarget(null);
+                }}
+                className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
+              >
+                Confirm Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {archiveConfirm && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Archive {project.name}?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Archiving removes this project from active lists while preserving historical tasks and logs.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setArchiveConfirm(false)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={archiveMutation.isPending}
+                onClick={() => {
+                  setArchiveConfirm(false);
+                  archiveMutation.mutate();
+                }}
+                className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
+              >
+                Confirm Archive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

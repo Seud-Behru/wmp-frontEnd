@@ -30,6 +30,7 @@ export default function NotificationsPage() {
 
   const [tab, setTab] = useState<'INBOX' | 'PREFS'>('INBOX');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [penaltyOnly, setPenaltyOnly] = useState(false);
   const [page, setPage] = useState(1);
 
   // Upsert preference form state
@@ -99,7 +100,15 @@ export default function NotificationsPage() {
     },
   });
 
-  const items = notificationsQuery.data?.items ?? [];
+  const rawItems = notificationsQuery.data?.items ?? [];
+  const items = penaltyOnly
+    ? rawItems.filter(
+        (n) =>
+          (n.entityType ?? '').toUpperCase() === 'PENALTY' ||
+          (n.eventType ?? '').toUpperCase().includes('PENALTY') ||
+          (n.kind ?? '').toUpperCase().includes('PENALTY')
+      )
+    : rawItems;
   const total = notificationsQuery.data?.total ?? 0;
   const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 20));
@@ -188,6 +197,18 @@ export default function NotificationsPage() {
                 }`}
               >
                 Unread ({unreadCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPenaltyOnly((v) => !v);
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded-sm font-label text-label-sm ${
+                  penaltyOnly ? 'bg-surface text-on-surface shadow-xs' : 'text-text-secondary'
+                }`}
+              >
+                Penalty notices
               </button>
             </div>
           </div>

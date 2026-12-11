@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { LoadingState } from '@/components/feedback/States';
-import { ApiClientError } from '@/lib/api/client';
+import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
 import { worklogsApi } from '@/lib/api/worklogs';
@@ -74,6 +74,7 @@ export function QuickWorkLogModal({
     watch,
     reset,
     setValue,
+    setError,
     formState: { errors },
   } = useForm<WorkLogFormValues>({
     resolver: zodResolver(workLogSchema),
@@ -132,6 +133,14 @@ export function QuickWorkLogModal({
       onClose();
     },
     onError: (err) => {
+      applyApiFieldErrors(err, setError, [
+        'taskId',
+        'logDate',
+        'hours',
+        'status',
+        'activity',
+        'blockers',
+      ]);
       if (err instanceof ApiClientError) {
         if (err.code === 'NOT_ASSIGNED') {
           setServerError(

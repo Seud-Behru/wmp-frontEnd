@@ -49,6 +49,6 @@ export function resolveNotificationHref(n: Pick<ApiNotification, 'entityType' | 
   if (type === 'TASK' && n.entityId) return `/tasks/${n.entityId}`;
   if (type === 'PROJECT' && n.entityId) return `/projects/${n.entityId}`;
   if (type === 'WORK_LOG' || type === 'WORKLOG') return '/work-logs';
-  if (type === 'PENALTY' || (n.eventType ?? '').toUpperCase().includes('PENALTY')) return '/evaluation';
+  if (type === 'PENALTY' || (n.eventType ?? '').toUpperCase().includes('PENALTY')) return '/my-penalties';
   return null;
 }

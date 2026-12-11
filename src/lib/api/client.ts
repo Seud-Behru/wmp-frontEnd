@@ -5,12 +5,14 @@ export interface ProblemDetail {
   code: string;
   status: number;
   title: string;
+  fieldErrors?: Record<string, string>;
 }
 
 export class ApiClientError extends Error implements ProblemDetail {
   code: string;
   status: number;
   title: string;
+  fieldErrors?: Record<string, string>;
 
   constructor(problem: ProblemDetail) {
     super(problem.title);
@@ -18,7 +20,41 @@ export class ApiClientError extends Error implements ProblemDetail {
     this.code = problem.code;
     this.status = problem.status;
     this.title = problem.title;
+    this.fieldErrors = problem.fieldErrors;
   }
+}
+
+function extractFieldErrors(obj: Record<string, unknown>): Record<string, string> | undefined {
+  const candidate = obj.fieldErrors ?? obj.errors ?? obj.fields;
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(candidate as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.trim()) {
+      out[k] = v;
+    } else if (Array.isArray(v) && typeof v[0] === 'string') {
+      out[k] = v[0];
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function applyApiFieldErrors<T extends string>(
+  err: unknown,
+  setFieldError: (field: T, error: { type?: string; message: string }) => void,
+  allowedFields: readonly T[]
+): string | null {
+  if (!(err instanceof ApiClientError)) return null;
+  if (err.fieldErrors) {
+    const allowed = new Set<string>(allowedFields);
+    for (const [key, msg] of Object.entries(err.fieldErrors)) {
+      if (allowed.has(key)) {
+        setFieldError(key as T, { type: 'server', message: msg });
+      }
+    }
+  }
+  return err.title;
 }
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -45,22 +81,25 @@ function normalizeProblem(status: number, rawBody: unknown): ProblemDetail {
     'title' in rawBody &&
     typeof (rawBody as { title?: unknown }).title === 'string'
   ) {
-    const obj = rawBody as { code?: unknown; status?: unknown; title: string };
+    const obj = rawBody as Record<string, unknown> & { code?: unknown; status?: unknown; title: string };
     const baseCode = typeof obj.code === 'string' ? obj.code : `HTTP_${status}`;
+    const fieldErrors = extractFieldErrors(obj);
     if (status === 429) {
-      return { code: baseCode, status: 429, title: 'Too many tries, wait a moment.' };
+      return { code: baseCode, status: 429, title: 'Too many tries, wait a moment.', fieldErrors };
     }
     if (status === 409) {
       return {
         code: baseCode,
         status: 409,
         title: obj.title || 'This was changed by someone else. Reload?',
+        fieldErrors,
       };
     }
     return {
       code: baseCode,
       status: typeof obj.status === 'number' ? obj.status : status,
       title: obj.title,
+      fieldErrors,
     };
   }
 

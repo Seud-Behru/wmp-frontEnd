@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { AppShell } from '@/components/layout/AppShell';
-import { ApiClientError } from '@/lib/api/client';
+import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { orgApi } from '@/lib/api/org';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
@@ -66,6 +66,7 @@ export default function CreateProjectPage() {
     handleSubmit,
     watch,
     setValue,
+    setError,
     formState: { errors },
   } = useForm<CreateProjectForm>({
     resolver: zodResolver(createProjectSchema),
@@ -106,6 +107,16 @@ export default function CreateProjectPage() {
       router.push(`/projects/${created.id}`);
     },
     onError: (err) => {
+      applyApiFieldErrors(err, setError, [
+        'key',
+        'name',
+        'description',
+        'visibility',
+        'completionRule',
+        'status',
+        'startDate',
+        'endDate',
+      ]);
       setServerError(err instanceof ApiClientError ? err.title : 'Failed to create project.');
     },
   });

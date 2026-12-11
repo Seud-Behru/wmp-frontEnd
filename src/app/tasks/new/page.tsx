@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { AdvancedAssigneePicker, type AssigneePickerValue } from '@/components/tasks/AdvancedAssigneePicker';
-import { ApiClientError } from '@/lib/api/client';
+import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { isAssignmentSelectionValid, tasksApi, toAssignTaskInput } from '@/lib/api/tasks';
@@ -62,6 +62,7 @@ function CreateTaskInner() {
     handleSubmit,
     watch,
     setValue,
+    setError,
     formState: { errors },
   } = useForm<CreateTaskForm>({
     resolver: zodResolver(createTaskSchema),
@@ -115,11 +116,22 @@ function CreateTaskInner() {
       }),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['myTasks'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
       pushToast({ kind: 'success', title: `Task ${created.key ?? ''} created` });
       router.push(`/tasks/${created.id}`);
     },
     onError: (err) => {
+      applyApiFieldErrors(err, setError, [
+        'projectId',
+        'milestoneId',
+        'title',
+        'description',
+        'priority',
+        'status',
+        'startDate',
+        'dueDate',
+        'estimateHours',
+      ]);
       setFormError(err instanceof ApiClientError ? err.title : 'Could not create task.');
     },
   });

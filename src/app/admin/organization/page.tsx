@@ -34,6 +34,8 @@ export default function AdminOrganizationPage() {
   const [formStartDate, setFormStartDate] = useState('');
   const [formEndDate, setFormEndDate] = useState('');
   const [formDeptId, setFormDeptId] = useState('');
+  const [removeMemberTarget, setRemoveMemberTarget] = useState<{ kind: OrgUnitKind; id: string; userId: string; name: string } | null>(null);
+  const [archiveUnitTarget, setArchiveUnitTarget] = useState<{ kind: OrgUnitKind; id: string; name: string } | null>(null);
 
   const deptsQuery = useQuery({
     queryKey: queryKeys.departments({ pageSize: 100 }),
@@ -349,11 +351,13 @@ export default function AdminOrganizationPage() {
                     <button
                       type="button"
                       disabled={archiveUnitMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Archive "${selectedEntity.name}"?`)) {
-                          archiveUnitMutation.mutate(activeUnit);
-                        }
-                      }}
+                      onClick={() =>
+                        setArchiveUnitTarget({
+                          kind: activeUnit.kind,
+                          id: activeUnit.id,
+                          name: selectedEntity.name ?? 'this unit',
+                        })
+                      }
                       className="h-8 px-2.5 rounded border border-border-strong hover:border-danger hover:text-danger font-label text-label-sm inline-flex items-center gap-1"
                     >
                       <Archive className="w-3.5 h-3.5" /> Archive
@@ -410,10 +414,11 @@ export default function AdminOrganizationPage() {
                             type="button"
                             disabled={removeMemberMutation.isPending}
                             onClick={() =>
-                              removeMemberMutation.mutate({
+                              setRemoveMemberTarget({
                                 kind: activeUnit.kind,
                                 id: activeUnit.id,
                                 userId: m.userId!,
+                                name: m.fullName || m.email || 'this member',
                               })
                             }
                             aria-label={`Remove ${m.fullName}`}
@@ -492,6 +497,64 @@ export default function AdminOrganizationPage() {
                 className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
               >
                 {createUnitMutation.isPending ? 'Creating...' : 'Create'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {removeMemberTarget && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Remove member?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Remove <strong>{removeMemberTarget.name}</strong> from this unit?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setRemoveMemberTarget(null)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={removeMemberMutation.isPending}
+                onClick={() => {
+                  removeMemberMutation.mutate({
+                    kind: removeMemberTarget.kind,
+                    id: removeMemberTarget.id,
+                    userId: removeMemberTarget.userId,
+                  });
+                  setRemoveMemberTarget(null);
+                }}
+                className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
+              >
+                Confirm Remove
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {archiveUnitTarget && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Archive {archiveUnitTarget.name}?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Historical assignments and records linked to this unit remain preserved.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setArchiveUnitTarget(null)} className="h-9 px-3 rounded border border-border-strong">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={archiveUnitMutation.isPending}
+                onClick={() => {
+                  archiveUnitMutation.mutate({ kind: archiveUnitTarget.kind, id: archiveUnitTarget.id });
+                  setArchiveUnitTarget(null);
+                }}
+                className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
+              >
+                Confirm Archive
               </button>
             </div>
           </div>

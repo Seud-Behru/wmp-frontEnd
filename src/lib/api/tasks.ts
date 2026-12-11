@@ -1,6 +1,6 @@
 import { apiRequest } from '@/lib/api/client';
 import type { components } from '@/lib/api/generated/schema';
-import { getTodayAddisIso, timestampToAddisDate } from '@/lib/utils/dates';
+import { diffIsoDays, getTodayAddisIso, timestampToAddisDate } from '@/lib/utils/dates';
 
 export type ApiTask = components['schemas']['tasks.Task'];
 export type TasksPage = components['schemas']['tasks.TasksPage'];
@@ -182,6 +182,16 @@ export function isTaskOverdue(task: Pick<ApiTask, 'status' | 'dueDate' | 'isOver
 export function isTaskDueToday(task: Pick<ApiTask, 'status' | 'dueDate'>): boolean {
   if (task.status === 'DONE' || !task.dueDate) return false;
   return task.dueDate.slice(0, 10) === getTodayAddisIso();
+}
+
+export function getDaysUntilDue(task: Pick<ApiTask, 'status' | 'dueDate'>): number | null {
+  if (task.status === 'DONE' || !task.dueDate) return null;
+  return diffIsoDays(getTodayAddisIso(), task.dueDate.slice(0, 10));
+}
+
+export function isTaskDueSoon(task: Pick<ApiTask, 'status' | 'dueDate'>): boolean {
+  const days = getDaysUntilDue(task);
+  return days !== null && days >= 0 && days <= 2;
 }
 
 export function isAssigneeCompletedLate(

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, Shield, Trash2, UserMinus } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, Search, Shield, Trash2, UserMinus } from 'lucide-react';
 import { useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
@@ -36,6 +36,7 @@ export default function AdminUsersPage() {
   const [editStatus, setEditStatus] = useState('ACTIVE');
   const [rolesUser, setRolesUser] = useState<UserRecord | null>(null);
   const [assignRoleId, setAssignRoleId] = useState('');
+  const [confirmRemoveAssignmentId, setConfirmRemoveAssignmentId] = useState<string | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<UserRecord | null>(null);
 
   const usersQuery = useQuery({
@@ -192,7 +193,7 @@ export default function AdminUsersPage() {
                   <td className="px-3 py-3 text-text-secondary">{u.jobTitle || '—'}</td>
                   <td className="px-3 py-3">
                     <span
-                      className={`px-2 py-0.5 rounded font-label text-label-sm ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-label text-label-sm ${
                         u.status === 'ACTIVE'
                           ? 'bg-success-tint text-on-success-tint'
                           : u.status === 'DEACTIVATED'
@@ -200,6 +201,13 @@ export default function AdminUsersPage() {
                           : 'bg-warning-tint text-on-warning-tint'
                       }`}
                     >
+                      {u.status === 'ACTIVE' ? (
+                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : u.status === 'DEACTIVATED' ? (
+                        <Ban className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      )}
                       {u.status}
                     </span>
                   </td>
@@ -321,14 +329,36 @@ export default function AdminUsersPage() {
                         <strong>{a.roleName}</strong> ({a.scopeType ?? 'ORG'})
                       </span>
                       {a.id && rolesUser.id && (
-                        <button
-                          type="button"
-                          onClick={() => removeRoleMutation.mutate({ userId: rolesUser.id!, assignmentId: a.id! })}
-                          className="text-danger p-1 hover:bg-danger-tint/40 rounded"
-                          aria-label="Remove role"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        confirmRemoveAssignmentId === a.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeRoleMutation.mutate({ userId: rolesUser.id!, assignmentId: a.id! });
+                                setConfirmRemoveAssignmentId(null);
+                              }}
+                              className="px-2 py-0.5 rounded bg-danger text-on-danger font-label text-label-sm"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveAssignmentId(null)}
+                              className="px-2 py-0.5 rounded border border-border-strong font-label text-label-sm"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveAssignmentId(a.id!)}
+                            className="text-danger p-1 hover:bg-danger-tint/40 rounded"
+                            aria-label={`Remove role ${a.roleName}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )
                       )}
                     </div>
                   ))
