@@ -11,6 +11,7 @@ import {
   Clock,
   Flag,
   FolderKanban,
+  FolderTree,
   Home,
   LayoutDashboard,
   Layers,
@@ -97,6 +98,12 @@ export function AppShell({
     hasPermission(permissions, 'penalty_policies', 'create') ||
     hasPermission(permissions, 'penalties', 'manage') ||
     hasAnyRole(permissions, ['OWNER', 'ADMIN']);
+  const canManageCategories =
+    hasPermission(permissions, 'projects', 'create') ||
+    hasPermission(permissions, 'projects', 'update') ||
+    hasPermission(permissions, 'project_categories', 'create') ||
+    hasPermission(permissions, 'project_categories', 'update') ||
+    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER']);
 
   const mainNav: NavItem[] = [
     { href: '/', label: 'My Dashboard', icon: LayoutDashboard },
@@ -117,6 +124,7 @@ export function AppShell({
     { href: '/admin/organization', label: 'Organization', icon: Building2, visible: canReadOrg },
     { href: '/admin/users', label: 'Users', icon: Users, visible: canReadPeople },
     { href: '/admin/roles', label: 'Roles & Permissions', icon: Shield, visible: canManageRoles },
+    { href: '/admin/categories', label: 'Project Categories', icon: FolderTree, visible: canManageCategories },
     { href: '/admin/penalty-policies', label: 'Penalty Policies', icon: SlidersHorizontal, visible: canManagePenaltyPolicies },
     { href: '/admin/import', label: 'Data Import', icon: Upload, visible: canImport },
     { href: '/admin/audit', label: 'Audit Log', icon: ShieldAlert, visible: canReadAudit },
