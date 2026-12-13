@@ -10,11 +10,18 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { AdvancedAssigneePicker, type AssigneePickerValue } from '@/components/tasks/AdvancedAssigneePicker';
+import {
+  AssignmentScopePicker,
+  emptyAssignmentScopeValue,
+  isAssignmentScopeValid,
+  toAssignPayloadFromScope,
+  type AssignmentScopeValue,
+} from '@/components/tasks/AssignmentScopePicker';
 import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
+import { orgApi } from '@/lib/api/org';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { isAssignmentSelectionValid, tasksApi, toAssignTaskInput } from '@/lib/api/tasks';
+import { tasksApi } from '@/lib/api/tasks';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
@@ -50,11 +57,8 @@ function CreateTaskInner() {
 
   const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
 
-  const [assignState, setAssignState] = useState<AssigneePickerValue>({
-    mode: 'SELECTED',
-    userIds: [],
-    includeLateJoiners: true,
-  });
+  const [assignState, setAssignState] = useState<AssignmentScopeValue>(emptyAssignmentScopeValue());
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const {
@@ -98,8 +102,28 @@ function CreateTaskInner() {
   const milestones = milestonesQuery.data?.items ?? [];
 
   const createMutation = useMutation({
-    mutationFn: (values: CreateTaskForm) =>
-      tasksApi.create({
+    mutationFn: async (values: CreateTaskForm) => {
+      let departmentMemberIds: string[] | undefined;
+      if (assignState.scope === 'DEPARTMENT' && assignState.targetId) {
+        const page = await orgApi.listUnitMembers('departments', assignState.targetId);
+        departmentMemberIds = (page.items ?? []).map((m) => m.userId!).filter(Boolean);
+        if (departmentMemberIds.length === 0) {
+          throw new ApiClientError({
+            code: 'NO_MEMBERS',
+            status: 422,
+            title: 'This department has no members to assign.',
+          });
+        }
+      }
+      const assign = toAssignPayloadFromScope(assignState, departmentMemberIds);
+      if (!assign) {
+        throw new ApiClientError({
+          code: 'ASSIGN_REQUIRED',
+          status: 422,
+          title: 'Choose at least one assignee for the selected scope.',
+        });
+      }
+      return tasksApi.create({
         projectId: values.projectId,
         milestoneId: values.milestoneId || undefined,
         title: values.title,
@@ -112,8 +136,9 @@ function CreateTaskInner() {
           values.estimateHours !== undefined && !Number.isNaN(values.estimateHours) && values.estimateHours > 0
             ? values.estimateHours
             : undefined,
-        assign: toAssignTaskInput(assignState),
-      }),
+        assign,
+      });
+    },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
@@ -157,8 +182,9 @@ function CreateTaskInner() {
 
   const onSubmit = (values: CreateTaskForm) => {
     setFormError(null);
-    if (!isAssignmentSelectionValid(assignState)) {
-      setFormError('Saving with nobody selected is blocked. Choose at least one person or group target.');
+    setAssignError(null);
+    if (!isAssignmentScopeValid(assignState)) {
+      setAssignError('Select at least one person, team, or department.');
       return;
     }
     if (values.startDate && values.dueDate && values.dueDate < values.startDate) {
@@ -181,7 +207,7 @@ function CreateTaskInner() {
           </Link>
           <h1 className="font-headline text-headline-lg text-on-surface">Create task</h1>
           <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            Assign once to one person, selected people, or a team, group, program, role, or project.
+            Assign to an individual, a team, or a department.
           </p>
         </div>
       </div>
@@ -213,7 +239,6 @@ function CreateTaskInner() {
             </div>
           )}
 
-          {/* Basic Information */}
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
               Basic information
@@ -266,13 +291,16 @@ function CreateTaskInner() {
             </div>
           </section>
 
-          {/* Assignment */}
           <section className="flex flex-col gap-2">
             <h2 className="font-title text-title-md text-on-surface">Assignment</h2>
-            <AdvancedAssigneePicker value={assignState} onChange={setAssignState} />
+            <AssignmentScopePicker
+              value={assignState}
+              onChange={setAssignState}
+              error={assignError}
+              onClearError={() => setAssignError(null)}
+            />
           </section>
 
-          {/* Scheduling & Organization */}
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
               Scheduling &amp; Organization
