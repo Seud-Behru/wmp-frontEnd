@@ -8,29 +8,25 @@ import { useEffect, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import {
-  AdvancedAssigneePicker,
-  type ApiAssignMode,
-  type AssigneePickerValue,
-} from '@/components/tasks/AdvancedAssigneePicker';
+  AssignmentScopePicker,
+  emptyAssignmentScopeValue,
+  isAssignmentScopeValid,
+  toAssignPayloadFromScope,
+  type AssignmentScopeValue,
+} from '@/components/tasks/AssignmentScopePicker';
 import { ApiClientError } from '@/lib/api/client';
+import { orgApi } from '@/lib/api/org';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
-import {
-  getActiveAssignees,
-  isAssignmentSelectionValid,
-  tasksApi,
-  toAssignTaskInput,
-} from '@/lib/api/tasks';
+import { getActiveAssignees, tasksApi } from '@/lib/api/tasks';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
-const GROUP_MODES = new Set(['TEAM', 'GROUP', 'PROGRAM', 'ROLE', 'PROJECT']);
-
 export default function EditTaskPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const taskId = params.id;
+  const router = useRouter();
   const queryClient = useQueryClient();
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
@@ -42,16 +38,14 @@ export default function EditTaskPage() {
     queryFn: () => tasksApi.getById(taskId),
     enabled: Boolean(taskId),
   });
-
   const task = taskQuery.data;
 
   const milestonesQuery = useQuery({
-    queryKey: queryKeys.projectMilestones(task?.projectId ?? 'none'),
+    queryKey: queryKeys.projectMilestones(task?.projectId || 'none'),
     queryFn: () => projectsApi.listMilestones(task!.projectId!),
     enabled: Boolean(task?.projectId),
   });
 
-  const [hydratedVersion, setHydratedVersion] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState('MEDIUM');
@@ -60,15 +54,13 @@ export default function EditTaskPage() {
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [estimateHours, setEstimateHours] = useState('');
-  const [assignState, setAssignState] = useState<AssigneePickerValue>({
-    mode: 'SELECTED',
-    userIds: [],
-    includeLateJoiners: false,
-  });
+  const [assignState, setAssignState] = useState<AssignmentScopeValue>(emptyAssignmentScopeValue());
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ userId: string; name: string } | null>(null);
+  const [hydratedVersion, setHydratedVersion] = useState<string | null>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -87,14 +79,10 @@ export default function EditTaskPage() {
     const activeIds = getActiveAssignees(task)
       .map((a) => a.userId)
       .filter((id): id is string => Boolean(id));
-    const mode = (task.assignMode as ApiAssignMode) || (activeIds.length <= 1 ? 'ONE' : 'SELECTED');
 
     setAssignState({
-      mode,
-      userId: mode === 'ONE' ? activeIds[0] : undefined,
+      scope: 'INDIVIDUAL',
       userIds: activeIds,
-      targetId: GROUP_MODES.has(mode) ? task.sourceRefId : undefined,
-      includeLateJoiners: Boolean(task.includeLateJoiners),
     });
     setHydratedVersion(stamp);
   }, [task, hydratedVersion]);
@@ -110,23 +98,44 @@ export default function EditTaskPage() {
         milestoneId: milestoneId || undefined,
         startDate: startDate || undefined,
         dueDate: dueDate || undefined,
-        estimateHours: estimateHours ? Number(estimateHours) : undefined,
+        estimateHours: estimateHours.trim() ? Number(estimateHours) : undefined,
         version: task.version,
       });
-      await tasksApi.assign(taskId, toAssignTaskInput(assignState));
+
+      let departmentMemberIds: string[] | undefined;
+      if (assignState.scope === 'DEPARTMENT' && assignState.targetId) {
+        const page = await orgApi.listUnitMembers('departments', assignState.targetId);
+        departmentMemberIds = (page.items ?? []).map((m) => m.userId!).filter(Boolean);
+        if (departmentMemberIds.length === 0) {
+          throw new ApiClientError({
+            code: 'NO_MEMBERS',
+            status: 422,
+            title: 'This department has no members to assign.',
+          });
+        }
+      }
+      const assignPayload = toAssignPayloadFromScope(assignState, departmentMemberIds);
+      if (!assignPayload) {
+        throw new ApiClientError({
+          code: 'ASSIGN_REQUIRED',
+          status: 422,
+          title: 'Choose at least one assignee for the selected scope.',
+        });
+      }
+      await tasksApi.assign(taskId, assignPayload);
     },
     onSuccess: () => {
+      setHydratedVersion(null);
       queryClient.invalidateQueries({ queryKey: queryKeys.task(taskId) });
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['myTasks'] });
-      pushToast({ kind: 'success', title: 'Task updated' });
+      pushToast({ kind: 'success', title: 'Task saved' });
       router.push(`/tasks/${taskId}`);
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.status === 409) {
-        setConflictNotice('This was changed by someone else. Reload?');
+        setConflictNotice(err.title || 'This was changed by someone else. Reload?');
       } else {
-        setError(err instanceof ApiClientError ? err.title : 'Failed to update task.');
+        setError(err instanceof ApiClientError ? err.title : 'Could not save task.');
       }
     },
   });
@@ -195,6 +204,7 @@ export default function EditTaskPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setAssignError(null);
     setConflictNotice(null);
 
     if (title.trim().length < 3) {
@@ -205,8 +215,8 @@ export default function EditTaskPage() {
       setError('Due date must be on or after start date.');
       return;
     }
-    if (!isAssignmentSelectionValid(assignState)) {
-      setError('Choose at least one assignee or target group before saving.');
+    if (!isAssignmentScopeValid(assignState)) {
+      setAssignError('Select at least one person, team, or department.');
       return;
     }
     if (saveMutation.isPending) return;
@@ -220,51 +230,44 @@ export default function EditTaskPage() {
           href={`/tasks/${task.id}`}
           className="inline-flex items-center gap-1 font-label text-label-md text-text-secondary hover:text-on-surface mb-1"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to {task.key}
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to task
         </Link>
-        <h1 className="font-headline text-headline-lg text-on-surface">
-          Edit {task.key} <span className="font-mono text-label-md text-text-muted">(v{task.version ?? 1})</span>
-        </h1>
+        <h1 className="font-headline text-headline-lg text-on-surface">Edit task</h1>
+        <p className="font-body text-body-sm text-text-secondary mt-0.5">
+          Update details and assignment scope (individual, team, or department).
+        </p>
       </div>
 
-      {conflictNotice && (
-        <div
-          role="alert"
-          className="p-3 rounded-md border border-warning bg-warning-tint text-on-warning-tint font-label text-label-md flex flex-wrap items-center justify-between gap-3 max-w-[960px]"
-        >
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{conflictNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setConflictNotice(null);
-              setHydratedVersion(null);
-              taskQuery.refetch();
-            }}
-            className="h-8 px-3 rounded bg-surface border border-border-strong font-label text-label-sm text-on-surface inline-flex items-center gap-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Reload
-          </button>
-        </div>
-      )}
-
       <form onSubmit={handleSave} className="flex flex-col gap-gutter-lg max-w-[960px]">
+        {conflictNotice && (
+          <div role="alert" className="p-3 rounded border border-warning bg-warning-tint text-on-warning-tint font-label text-label-sm flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              {conflictNotice}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setConflictNotice(null);
+                setHydratedVersion(null);
+                taskQuery.refetch();
+              }}
+              className="h-7 px-2.5 rounded bg-surface border border-border-strong text-on-surface inline-flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" /> Reload
+            </button>
+          </div>
+        )}
+
         {error && (
-          <div
-            role="alert"
-            className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2"
-          >
+          <div role="alert" className="p-3 rounded-md border border-danger bg-danger-tint text-on-danger-tint font-label text-label-md flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
-            Basic information
-          </h2>
+          <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Basic information</h2>
           <div>
             <label htmlFor="edit-title" className="block font-label text-label-md text-on-surface mb-1">
               Title
@@ -283,7 +286,7 @@ export default function EditTaskPage() {
             </label>
             <textarea
               id="edit-desc"
-              rows={3}
+              rows={4}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full p-3 rounded border border-border-strong bg-surface text-body-sm"
@@ -348,7 +351,7 @@ export default function EditTaskPage() {
             </div>
             <div>
               <label htmlFor="edit-estimate" className="block font-label text-label-md text-on-surface mb-1">
-                Estimate (h)
+                Estimate (hours)
               </label>
               <input
                 id="edit-estimate"
@@ -415,7 +418,12 @@ export default function EditTaskPage() {
 
         <section className="flex flex-col gap-2">
           <h2 className="font-title text-title-md text-on-surface">Reassign / Update Assignment</h2>
-          <AdvancedAssigneePicker value={assignState} onChange={setAssignState} />
+          <AssignmentScopePicker
+            value={assignState}
+            onChange={setAssignState}
+            error={assignError}
+            onClearError={() => setAssignError(null)}
+          />
         </section>
 
         <div className="flex items-center justify-end gap-2">
@@ -437,21 +445,17 @@ export default function EditTaskPage() {
       </form>
 
       {removeTarget && (
-        <div
-          className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
-            <h3 className="font-title text-title-md text-on-surface">Remove assignee?</h3>
+            <h2 className="font-headline text-headline-md text-on-surface">Remove assignee?</h2>
             <p className="font-body text-body-sm text-text-secondary">
-              Remove <strong>{removeTarget.name}</strong> from {task.key}? If they have logged work or history on this task, the server will preserve historical attribution cleanly.
+              Remove <strong>{removeTarget.name}</strong> from this task?
             </p>
-            <div className="flex justify-end gap-2 mt-2">
+            <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setRemoveTarget(null)}
-                className="h-9 px-3 rounded border border-border-strong bg-surface font-label text-label-md"
+                className="h-9 px-3 rounded border border-border-strong font-label text-label-md"
               >
                 Cancel
               </button>
@@ -459,9 +463,9 @@ export default function EditTaskPage() {
                 type="button"
                 disabled={removeAssigneeMutation.isPending}
                 onClick={() => removeAssigneeMutation.mutate(removeTarget.userId)}
-                className="h-9 px-3 rounded bg-danger text-on-danger font-label text-label-md disabled:opacity-60"
+                className="h-9 px-4 rounded bg-danger text-on-danger font-label text-label-md disabled:opacity-50"
               >
-                {removeAssigneeMutation.isPending ? 'Removing...' : 'Remove'}
+                Remove
               </button>
             </div>
           </div>
