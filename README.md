@@ -15,7 +15,7 @@ cp .env.example .env.local
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `API_ORIGIN` | Yes | `https://wmp-1.onrender.com` | Backend origin used server-side by the same-origin proxy at `/api/v1/*`. |
+| `API_ORIGIN` | Optional (local default set) | `http://localhost:8080` | Backend origin used server-side by the same-origin proxy at `/api/v1/*`. Set to `https://wmp-1.onrender.com` for Render deployment. |
 
 Never store secrets, private keys, or auth tokens in `NEXT_PUBLIC_*` environment variables.
 
@@ -33,7 +33,7 @@ Open `http://localhost:3000`. Unauthenticated requests redirect to `/login` (you
 docker compose up --build
 
 # Development hot-reload container
-docker compose --profile dev up
+n
 ```
 
 ---
@@ -80,8 +80,7 @@ npm run build
 # Unit & React component tests (Vitest + Testing Library)
 npm test
 
-# End-to-end happy path (Playwright against built app with mocked /api/v1/*)
-npm run build
+# End-to-end happy path (Playwright starts dev server and mocks /api/v1/*)
 npm run test:e2e
 ```
 

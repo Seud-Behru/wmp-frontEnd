@@ -3,11 +3,12 @@ import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
+const DEFAULT_API_ORIGIN = 'http://localhost:8080';
 const PROXY_TIMEOUT_MS = 65_000;
 
 function getApiOrigin(): string {
-  return (process.env.API_ORIGIN || process.env.NEXT_PUBLIC_API_ORIGIN || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+  const raw = process.env.API_ORIGIN || process.env.NEXT_PUBLIC_API_ORIGIN || DEFAULT_API_ORIGIN;
+  return raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
 }
 
 function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {

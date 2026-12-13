@@ -192,30 +192,84 @@ export default function CreateProjectPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block font-label text-label-md text-on-surface mb-1">Category</label>
-                <select {...register('categoryId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option value="">None</option>
+                <select
+                  {...register('categoryId')}
+                  disabled={categoriesQuery.isLoading}
+                  aria-busy={categoriesQuery.isLoading}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
+                >
+                  <option value="">
+                    {categoriesQuery.isLoading
+                      ? 'Loading categories...'
+                      : categoriesQuery.error
+                        ? 'Unable to load categories'
+                        : 'None'}
+                  </option>
                   {(categoriesQuery.data?.items ?? []).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
+                {categoriesQuery.error && (
+                  <p className="mt-1 text-label-sm text-danger">
+                    {categoriesQuery.error instanceof ApiClientError
+                      ? categoriesQuery.error.title
+                      : 'Failed to load project categories.'}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block font-label text-label-md text-on-surface mb-1">Team</label>
-                <select {...register('teamId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option value="">None</option>
+                <select
+                  {...register('teamId')}
+                  disabled={teamsQuery.isLoading}
+                  aria-busy={teamsQuery.isLoading}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
+                >
+                  <option value="">
+                    {teamsQuery.isLoading
+                      ? 'Loading teams...'
+                      : teamsQuery.error
+                        ? 'Unable to load teams'
+                        : 'None'}
+                  </option>
                   {(teamsQuery.data?.items ?? []).map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
                 </select>
+                {teamsQuery.error && (
+                  <p className="mt-1 text-label-sm text-danger">
+                    {teamsQuery.error instanceof ApiClientError
+                      ? teamsQuery.error.title
+                      : 'Failed to load teams.'}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block font-label text-label-md text-on-surface mb-1">Department</label>
-                <select {...register('departmentId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option value="">None</option>
+                <select
+                  {...register('departmentId')}
+                  disabled={deptsQuery.isLoading}
+                  aria-busy={deptsQuery.isLoading}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
+                >
+                  <option value="">
+                    {deptsQuery.isLoading
+                      ? 'Loading departments...'
+                      : deptsQuery.error
+                        ? 'Unable to load departments'
+                        : 'None'}
+                  </option>
                   {(deptsQuery.data?.items ?? []).map((d) => (
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
+                {deptsQuery.error && (
+                  <p className="mt-1 text-label-sm text-danger">
+                    {deptsQuery.error instanceof ApiClientError
+                      ? deptsQuery.error.title
+                      : 'Failed to load departments.'}
+                  </p>
+                )}
               </div>
             </div>
           </section>

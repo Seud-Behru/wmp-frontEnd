@@ -84,7 +84,14 @@ export function AppShell({
   const [notifOpen, setNotifOpen] = useState(false);
 
   const canReadPeople = hasPermission(permissions, 'users', 'read');
-  const canReadOrg = hasPermission(permissions, 'org', 'read') || hasPermission(permissions, 'departments', 'read');
+  const canReadOrg =
+    hasPermission(permissions, 'org', 'read') ||
+    hasPermission(permissions, 'organization', 'read') ||
+    hasPermission(permissions, 'departments', 'read') ||
+    hasPermission(permissions, 'teams', 'read') ||
+    hasPermission(permissions, 'groups', 'read') ||
+    hasPermission(permissions, 'programs', 'read') ||
+    hasAnyRole(permissions, ['OWNER', 'ADMIN']);
   const canReadAudit = hasPermission(permissions, 'audit', 'read');
   const canManageRoles = hasPermission(permissions, 'roles', 'read');
   const canImport = hasPermission(permissions, 'imports', 'create') || hasPermission(permissions, 'imports', 'read');
