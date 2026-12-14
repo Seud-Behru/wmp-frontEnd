@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+//import { handleLocalApiRequest } from '@/lib/api/localBackend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_API_ORIGIN = 'http://localhost:8080';
+const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
 const PROXY_TIMEOUT_MS = 65_000;
 
 function getApiOrigin(): string {
-  const raw = process.env.API_ORIGIN || process.env.NEXT_PUBLIC_API_ORIGIN || DEFAULT_API_ORIGIN;
-  return raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+  if (process.env.WMP_USE_LOCAL_BACKEND === 'true') {
+    return '';
+  }
+  return (process.env.API_ORIGIN || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, '');
 }
 
 function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {
@@ -26,8 +29,25 @@ async function handleProxy(
   context: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
   const { path } = await context.params;
+  const origin = getApiOrigin();
+
+  //if (!origin) {
+   // return handleLocalApiRequest(req, path);
+ // }
+
+  if (req.headers.get('x-wmp-proxy') === '1') {
+    return NextResponse.json(
+      {
+        code: 'PROXY_LOOP',
+        status: 502,
+        title: 'API proxy target points back to this server.',
+      },
+      { status: 502 }
+    );
+  }
+
   const targetPath = path.map(encodeURIComponent).join('/');
-  const targetUrl = `${getApiOrigin()}/api/v1/${targetPath}${req.nextUrl.search}`;
+  const targetUrl = `${origin}/api/v1/${targetPath}${req.nextUrl.search}`;
 
   const forwardHeaders = new Headers();
   const passthroughHeaderNames = ['accept', 'authorization', 'content-type', 'cookie', 'x-request-id'];
@@ -35,6 +55,7 @@ async function handleProxy(
     const val = req.headers.get(name);
     if (val) forwardHeaders.set(name, val);
   }
+  forwardHeaders.set('x-wmp-proxy', '1');
 
   const hasBody = !['GET', 'HEAD'].includes(req.method.toUpperCase());
   const body = hasBody ? await req.arrayBuffer() : undefined;
@@ -57,7 +78,9 @@ async function handleProxy(
     const requestId = upstream.headers.get('x-request-id');
     if (requestId) responseHeaders.set('x-request-id', requestId);
 
-    const isHttpDev = req.nextUrl.protocol === 'http:';
+    const forwardedProto = req.headers.get('x-forwarded-proto');
+    const isHttps = req.nextUrl.protocol === 'https:' || forwardedProto === 'https';
+    const isHttpDev = !isHttps;
     const setCookies =
       typeof upstream.headers.getSetCookie === 'function'
         ? upstream.headers.getSetCookie()

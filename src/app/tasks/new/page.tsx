@@ -5,20 +5,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import {
   AssignmentScopePicker,
-  emptyAssignmentScopeValue,
-  isAssignmentScopeValid,
-  toAssignPayloadFromScope,
-  type AssignmentScopeValue,
+  createDefaultAssignmentScopeValue,
+  getAssignmentScopeError,
+  toTaskAssignInput,
+  type AssignmentScopePickerHandle,
 } from '@/components/tasks/AssignmentScopePicker';
 import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
-import { orgApi } from '@/lib/api/org';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
@@ -26,17 +25,48 @@ import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
-const createTaskSchema = z.object({
-  projectId: z.string().min(1, 'Select a project.'),
-  milestoneId: z.string().optional(),
-  title: z.string().trim().min(3, 'Task title must be at least 3 characters.'),
-  description: z.string().trim().optional(),
-  priority: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']),
-  status: z.enum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE']),
-  startDate: z.string().optional(),
-  dueDate: z.string().optional(),
-  estimateHours: z.coerce.number().min(0, 'Estimate cannot be negative.').max(2000).optional(),
+const assignmentScopeSchema = z.object({
+  scope: z.enum(['INDIVIDUAL', 'TEAM', 'DEPARTMENT']),
+  userIds: z.array(z.string()),
+  teamId: z.string().optional(),
+  departmentId: z.string().optional(),
+  resolvedMembers: z
+    .array(
+      z.object({
+        userId: z.string(),
+        fullName: z.string().optional(),
+        email: z.string().optional(),
+      })
+    )
+    .optional(),
+  membersLoading: z.boolean().optional(),
+  membersError: z.boolean().optional(),
+  includeLateJoiners: z.boolean().optional(),
 });
+
+const createTaskSchema = z
+  .object({
+    projectId: z.string().min(1, 'Select a project.'),
+    milestoneId: z.string().optional(),
+    title: z.string().trim().min(3, 'Task title must be at least 3 characters.'),
+    description: z.string().trim().optional(),
+    priority: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']),
+    status: z.enum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE']),
+    startDate: z.string().optional(),
+    dueDate: z.string().optional(),
+    estimateHours: z.coerce.number().min(0, 'Estimate cannot be negative.').max(2000).optional(),
+    assignment: assignmentScopeSchema,
+  })
+  .superRefine((vals, ctx) => {
+    const err = getAssignmentScopeError(vals.assignment, { resolveDepartmentMembers: true });
+    if (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err,
+        path: ['assignment'],
+      });
+    }
+  });
 
 type CreateTaskForm = z.infer<typeof createTaskSchema>;
 
@@ -57,16 +87,17 @@ function CreateTaskInner() {
 
   const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
 
-  const [assignState, setAssignState] = useState<AssignmentScopeValue>(emptyAssignmentScopeValue());
-  const [assignError, setAssignError] = useState<string | null>(null);
+  const assignmentPickerRef = useRef<AssignmentScopePickerHandle>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const {
     register,
+    control,
     handleSubmit,
     watch,
     setValue,
     setError,
+    clearErrors,
     formState: { errors },
   } = useForm<CreateTaskForm>({
     resolver: zodResolver(createTaskSchema),
@@ -76,6 +107,7 @@ function CreateTaskInner() {
       priority: 'MEDIUM',
       status: 'TODO',
       estimateHours: 8,
+      assignment: createDefaultAssignmentScopeValue(),
     },
   });
 
@@ -102,28 +134,8 @@ function CreateTaskInner() {
   const milestones = milestonesQuery.data?.items ?? [];
 
   const createMutation = useMutation({
-    mutationFn: async (values: CreateTaskForm) => {
-      let departmentMemberIds: string[] | undefined;
-      if (assignState.scope === 'DEPARTMENT' && assignState.targetId) {
-        const page = await orgApi.listUnitMembers('departments', assignState.targetId);
-        departmentMemberIds = (page.items ?? []).map((m) => m.userId!).filter(Boolean);
-        if (departmentMemberIds.length === 0) {
-          throw new ApiClientError({
-            code: 'NO_MEMBERS',
-            status: 422,
-            title: 'This department has no members to assign.',
-          });
-        }
-      }
-      const assign = toAssignPayloadFromScope(assignState, departmentMemberIds);
-      if (!assign) {
-        throw new ApiClientError({
-          code: 'ASSIGN_REQUIRED',
-          status: 422,
-          title: 'Choose at least one assignee for the selected scope.',
-        });
-      }
-      return tasksApi.create({
+    mutationFn: (values: CreateTaskForm) =>
+      tasksApi.create({
         projectId: values.projectId,
         milestoneId: values.milestoneId || undefined,
         title: values.title,
@@ -136,9 +148,8 @@ function CreateTaskInner() {
           values.estimateHours !== undefined && !Number.isNaN(values.estimateHours) && values.estimateHours > 0
             ? values.estimateHours
             : undefined,
-        assign,
-      });
-    },
+        assign: toTaskAssignInput(values.assignment),
+      }),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
@@ -182,17 +193,18 @@ function CreateTaskInner() {
 
   const onSubmit = (values: CreateTaskForm) => {
     setFormError(null);
-    setAssignError(null);
-    if (!isAssignmentScopeValid(assignState)) {
-      setAssignError('Select at least one person, team, or department.');
-      return;
-    }
     if (values.startDate && values.dueDate && values.dueDate < values.startDate) {
       setFormError('Due date must be on or after start date.');
       return;
     }
     if (createMutation.isPending) return;
     createMutation.mutate(values);
+  };
+
+  const onInvalid = (invalidErrors: FieldErrors<CreateTaskForm>) => {
+    if (!invalidErrors.projectId && !invalidErrors.title && invalidErrors.assignment) {
+      assignmentPickerRef.current?.focus();
+    }
   };
 
   return (
@@ -207,7 +219,7 @@ function CreateTaskInner() {
           </Link>
           <h1 className="font-headline text-headline-lg text-on-surface">Create task</h1>
           <p className="font-body text-body-sm text-text-secondary mt-0.5">
-            Assign to an individual, a team, or a department.
+            Assign this task to individuals, a team, or a department.
           </p>
         </div>
       </div>
@@ -228,7 +240,7 @@ function CreateTaskInner() {
           }
         />
       ) : (
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-gutter-lg max-w-[960px]">
+        <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="flex flex-col gap-gutter-lg max-w-[960px]">
           {formError && (
             <div
               role="alert"
@@ -239,6 +251,7 @@ function CreateTaskInner() {
             </div>
           )}
 
+          {/* Basic Information */}
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
               Basic information
@@ -291,16 +304,28 @@ function CreateTaskInner() {
             </div>
           </section>
 
+          {/* Assignment */}
           <section className="flex flex-col gap-2">
             <h2 className="font-title text-title-md text-on-surface">Assignment</h2>
-            <AssignmentScopePicker
-              value={assignState}
-              onChange={setAssignState}
-              error={assignError}
-              onClearError={() => setAssignError(null)}
+            <Controller
+              name="assignment"
+              control={control}
+              render={({ field, fieldState }) => (
+                <AssignmentScopePicker
+                  ref={assignmentPickerRef}
+                  value={field.value}
+                  onChange={field.onChange}
+                  error={fieldState.error?.message}
+                  onClearError={() => clearErrors('assignment')}
+                  allowMultipleUsers
+                  resolveDepartmentMembers
+                  showLateJoinersOption
+                />
+              )}
             />
           </section>
 
+          {/* Scheduling & Organization */}
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
               Scheduling &amp; Organization

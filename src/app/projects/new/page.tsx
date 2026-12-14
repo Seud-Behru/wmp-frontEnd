@@ -5,16 +5,40 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useRef, useState } from 'react';
+import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { AppShell } from '@/components/layout/AppShell';
+import {
+  AssignmentScopePicker,
+  createDefaultAssignmentScopeValue,
+  getAssignmentScopeError,
+  type AssignmentScopePickerHandle,
+} from '@/components/tasks/AssignmentScopePicker';
 import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
-import { orgApi } from '@/lib/api/org';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+
+const assignmentScopeSchema = z.object({
+  scope: z.enum(['INDIVIDUAL', 'TEAM', 'DEPARTMENT']),
+  userIds: z.array(z.string()),
+  teamId: z.string().optional(),
+  departmentId: z.string().optional(),
+  resolvedMembers: z
+    .array(
+      z.object({
+        userId: z.string(),
+        fullName: z.string().optional(),
+        email: z.string().optional(),
+      })
+    )
+    .optional(),
+  membersLoading: z.boolean().optional(),
+  membersError: z.boolean().optional(),
+  includeLateJoiners: z.boolean().optional(),
+});
 
 const createProjectSchema = z
   .object({
@@ -26,17 +50,29 @@ const createProjectSchema = z
     name: z.string().min(2, 'Project name is required.'),
     description: z.string().optional(),
     categoryId: z.string().optional(),
-    teamId: z.string().optional(),
-    departmentId: z.string().optional(),
+    assignment: assignmentScopeSchema,
     visibility: z.enum(['PRIVATE', 'TEAM', 'DEPARTMENT', 'COMPANY']),
     completionRule: z.enum(['ALL_ASSIGNEES_DONE', 'ANY_ASSIGNEE_DONE', 'MANUAL']),
     status: z.enum(['PLANNED', 'ACTIVE', 'ON_HOLD']),
     startDate: z.string().optional(),
     endDate: z.string().optional(),
   })
-  .refine((v) => !v.startDate || !v.endDate || v.endDate >= v.startDate, {
-    message: 'End date must be on or after start date.',
-    path: ['endDate'],
+  .superRefine((v, ctx) => {
+    if (v.startDate && v.endDate && v.endDate < v.startDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'End date must be on or after start date.',
+        path: ['endDate'],
+      });
+    }
+    const err = getAssignmentScopeError(v.assignment);
+    if (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err,
+        path: ['assignment'],
+      });
+    }
   });
 
 type CreateProjectForm = z.infer<typeof createProjectSchema>;
@@ -46,27 +82,22 @@ export default function CreateProjectPage() {
   const queryClient = useQueryClient();
   const authUser = useAuthSession((s) => s.user);
   const pushToast = useFeedbackStore((s) => s.pushToast);
+  const assignmentPickerRef = useRef<AssignmentScopePickerHandle>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const categoriesQuery = useQuery({
     queryKey: queryKeys.projectCategories,
     queryFn: () => projectsApi.listCategories(),
   });
-  const teamsQuery = useQuery({
-    queryKey: queryKeys.teams({ pageSize: 100 }),
-    queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
-  });
-  const deptsQuery = useQuery({
-    queryKey: queryKeys.departments({ pageSize: 100 }),
-    queryFn: () => orgApi.listDepartments({ page: 1, pageSize: 100 }),
-  });
 
   const {
     register,
+    control,
     handleSubmit,
     watch,
     setValue,
     setError,
+    clearErrors,
     formState: { errors },
   } = useForm<CreateProjectForm>({
     resolver: zodResolver(createProjectSchema),
@@ -75,8 +106,7 @@ export default function CreateProjectPage() {
       name: '',
       description: '',
       categoryId: '',
-      teamId: '',
-      departmentId: '',
+      assignment: createDefaultAssignmentScopeValue(),
       visibility: 'TEAM',
       completionRule: 'ALL_ASSIGNEES_DONE',
       status: 'ACTIVE',
@@ -92,9 +122,9 @@ export default function CreateProjectPage() {
         name: vals.name.trim(),
         description: vals.description?.trim() || undefined,
         categoryId: vals.categoryId || undefined,
-        teamId: vals.teamId || undefined,
-        departmentId: vals.departmentId || undefined,
-        ownerId: authUser?.id,
+        teamId: vals.assignment.scope === 'TEAM' ? vals.assignment.teamId : undefined,
+        departmentId: vals.assignment.scope === 'DEPARTMENT' ? vals.assignment.departmentId : undefined,
+        ownerId: vals.assignment.scope === 'INDIVIDUAL' ? vals.assignment.userIds[0] : authUser?.id,
         visibility: vals.visibility,
         completionRule: vals.completionRule,
         status: vals.status,
@@ -124,6 +154,12 @@ export default function CreateProjectPage() {
   const keyVal = watch('key');
   const visibilityVal = watch('visibility');
 
+  const onInvalid = (invalidErrors: FieldErrors<CreateProjectForm>) => {
+    if (!invalidErrors.key && !invalidErrors.name && invalidErrors.assignment) {
+      assignmentPickerRef.current?.focus();
+    }
+  };
+
   return (
     <AppShell breadcrumb={['Projects', 'Create project']}>
       <div>
@@ -141,12 +177,15 @@ export default function CreateProjectPage() {
       )}
 
       <form
-        onSubmit={handleSubmit((vals) => {
-          if (!createMutation.isPending) {
-            setServerError(null);
-            createMutation.mutate(vals);
-          }
-        })}
+        onSubmit={handleSubmit(
+          (vals) => {
+            if (!createMutation.isPending) {
+              setServerError(null);
+              createMutation.mutate(vals);
+            }
+          },
+          onInvalid
+        )}
         className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start"
       >
         <div className="lg:col-span-8 flex flex-col gap-gutter-md">
@@ -189,89 +228,35 @@ export default function CreateProjectPage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Category</label>
-                <select
-                  {...register('categoryId')}
-                  disabled={categoriesQuery.isLoading}
-                  aria-busy={categoriesQuery.isLoading}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
-                >
-                  <option value="">
-                    {categoriesQuery.isLoading
-                      ? 'Loading categories...'
-                      : categoriesQuery.error
-                        ? 'Unable to load categories'
-                        : 'None'}
-                  </option>
-                  {(categoriesQuery.data?.items ?? []).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                {categoriesQuery.error && (
-                  <p className="mt-1 text-label-sm text-danger">
-                    {categoriesQuery.error instanceof ApiClientError
-                      ? categoriesQuery.error.title
-                      : 'Failed to load project categories.'}
-                  </p>
-                )}
-              </div>
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Team</label>
-                <select
-                  {...register('teamId')}
-                  disabled={teamsQuery.isLoading}
-                  aria-busy={teamsQuery.isLoading}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
-                >
-                  <option value="">
-                    {teamsQuery.isLoading
-                      ? 'Loading teams...'
-                      : teamsQuery.error
-                        ? 'Unable to load teams'
-                        : 'None'}
-                  </option>
-                  {(teamsQuery.data?.items ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
-                </select>
-                {teamsQuery.error && (
-                  <p className="mt-1 text-label-sm text-danger">
-                    {teamsQuery.error instanceof ApiClientError
-                      ? teamsQuery.error.title
-                      : 'Failed to load teams.'}
-                  </p>
-                )}
-              </div>
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Department</label>
-                <select
-                  {...register('departmentId')}
-                  disabled={deptsQuery.isLoading}
-                  aria-busy={deptsQuery.isLoading}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-60"
-                >
-                  <option value="">
-                    {deptsQuery.isLoading
-                      ? 'Loading departments...'
-                      : deptsQuery.error
-                        ? 'Unable to load departments'
-                        : 'None'}
-                  </option>
-                  {(deptsQuery.data?.items ?? []).map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </select>
-                {deptsQuery.error && (
-                  <p className="mt-1 text-label-sm text-danger">
-                    {deptsQuery.error instanceof ApiClientError
-                      ? deptsQuery.error.title
-                      : 'Failed to load departments.'}
-                  </p>
-                )}
-              </div>
+            <div className="max-w-sm">
+              <label htmlFor="prj-category" className="block font-label text-label-md text-on-surface mb-1">Category</label>
+              <select id="prj-category" {...register('categoryId')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                <option value="">None</option>
+                {(categoriesQuery.data?.items ?? []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
             </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="font-title text-title-md text-on-surface">Assignment</h2>
+            <Controller
+              name="assignment"
+              control={control}
+              render={({ field, fieldState }) => (
+                <AssignmentScopePicker
+                  ref={assignmentPickerRef}
+                  value={field.value}
+                  onChange={field.onChange}
+                  error={fieldState.error?.message}
+                  onClearError={() => clearErrors('assignment')}
+                  allowMultipleUsers={false}
+                  resolveDepartmentMembers={false}
+                  showLateJoinersOption={false}
+                />
+              )}
+            />
           </section>
 
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
