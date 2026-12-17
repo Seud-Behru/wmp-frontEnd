@@ -7,6 +7,7 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   Download,
   Edit3,
@@ -15,20 +16,27 @@ import {
   Plus,
   RefreshCw,
   Square,
+  Trash2,
   Unlock,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
-import { StatusBadge, TASK_STATUS_LABELS } from '@/components/ui/Badges';
+import { StatusBadge, TASK_STATUS_LABELS, WorkLogApprovalBadge } from '@/components/ui/Badges';
 import { QuickWorkLogModal } from '@/components/worklogs/QuickWorkLogModal';
 import { ApiClientError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
 import { usersApi } from '@/lib/api/users';
 import { type ApiWorkLog, type ApiWorkPeriod, worklogsApi } from '@/lib/api/worklogs';
-import { hasAnyRole, hasPermission } from '@/lib/auth/permissions';
+import {
+  canManageWorkPeriods,
+  canReviewWorkLogs,
+  hasPermission,
+  hasScopedPermission,
+  requiresWorkLogApproval,
+} from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import {
@@ -58,12 +66,15 @@ export default function WorkLogsPage() {
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canCreateLog =
-    !permissions || hasPermission(permissions, 'worklogs', 'create') || true;
+  const canCreateLog = hasPermission(permissions, 'work_logs', 'create');
+  const canReview = canReviewWorkLogs(permissions);
   const canViewTeamLogs =
-    hasPermission(permissions, 'worklogs', 'read') ||
-    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER', 'TEAM_LEAD']);
-  const canManagePeriods = hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER']);
+    canReview ||
+    hasScopedPermission(permissions, 'work_logs', 'read', 'TEAM') ||
+    hasScopedPermission(permissions, 'work_logs', 'read', 'DEPARTMENT') ||
+    hasScopedPermission(permissions, 'work_logs', 'read', 'ORGANIZATION');
+  const canManagePeriods = canManageWorkPeriods(permissions);
+  const requiresApproval = requiresWorkLogApproval(permissions);
 
   const todayIso = getTodayAddisIso();
   const [weekStart, setWeekStart] = useState(() => getWeekStartMondayIso(todayIso));
@@ -86,7 +97,7 @@ export default function WorkLogsPage() {
   const [timerNote, setTimerNote] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Edit work log state
+  // Edit & Delete work log state
   const [editingLog, setEditingLog] = useState<ApiWorkLog | null>(null);
   const [editHours, setEditHours] = useState('1');
   const [editStatus, setEditStatus] = useState('IN_PROGRESS');
@@ -94,6 +105,9 @@ export default function WorkLogsPage() {
   const [editBlockers, setEditBlockers] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editConflict, setEditConflict] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ApiWorkLog | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteConflict, setDeleteConflict] = useState(false);
 
   // Work period modals
   const [reopenTarget, setReopenTarget] = useState<ApiWorkPeriod | null>(null);
@@ -250,6 +264,7 @@ export default function WorkLogsPage() {
       queryClient.invalidateQueries({ queryKey: ['work-logs'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'work-logs'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'missing-logs'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboardMe });
       pushToast({ kind: 'success', title: 'Work log updated' });
     },
     onError: (err) => {
@@ -258,6 +273,31 @@ export default function WorkLogsPage() {
         setEditError('This was changed by someone else. Reload?');
       } else {
         setEditError(err instanceof ApiClientError ? err.title : 'Could not update work log.');
+      }
+    },
+  });
+
+  const deleteLogMutation = useMutation({
+    mutationFn: (log: ApiWorkLog) => {
+      if (!log.id) throw new Error('No work log selected');
+      return worklogsApi.delete(log.id, log.version ?? 1);
+    },
+    onSuccess: () => {
+      setDeleteTarget(null);
+      setDeleteError(null);
+      setDeleteConflict(false);
+      queryClient.invalidateQueries({ queryKey: ['work-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'work-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['me', 'missing-logs'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboardMe });
+      pushToast({ kind: 'success', title: 'Work log deleted' });
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.status === 409) {
+        setDeleteConflict(true);
+        setDeleteError('This was changed by someone else. Reload?');
+      } else {
+        setDeleteError(err instanceof ApiClientError ? err.title : 'Could not delete work log.');
       }
     },
   });
@@ -338,13 +378,15 @@ export default function WorkLogsPage() {
 
   const exportCsv = () => {
     const rows = [
-      ['Date', 'User', 'Task', 'Hours', 'Status', 'Activity', 'Blockers'].map(sanitizeCsvCell),
+      ['Date', 'User', 'Task', 'Hours', 'Status', 'Approval', 'Reviewer Note', 'Activity', 'Blockers'].map(sanitizeCsvCell),
       ...visibleLogs.map((w) => [
         sanitizeCsvCell(w.logDate ?? ''),
         sanitizeCsvCell(w.userName ?? w.userId ?? ''),
         sanitizeCsvCell(w.taskKey ?? w.taskId ?? ''),
         sanitizeCsvCell(String(w.hours ?? 0)),
         sanitizeCsvCell(w.status ?? ''),
+        sanitizeCsvCell(w.approvalStatus ?? 'APPROVED'),
+        sanitizeCsvCell(w.reviewNote ?? ''),
         sanitizeCsvCell(w.activity ?? ''),
         sanitizeCsvCell(w.blockers ?? ''),
       ]),
@@ -358,6 +400,10 @@ export default function WorkLogsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const editingReadOnly = Boolean(
+    editingLog && requiresApproval && (editingLog.approvalStatus ?? 'APPROVED').toUpperCase() === 'APPROVED'
+  );
+
   return (
     <AppShell breadcrumb={['Work Logs']}>
       <div className="flex flex-wrap items-start justify-between gap-gutter-md">
@@ -370,6 +416,15 @@ export default function WorkLogsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canReview && (
+            <Link
+              href="/work-logs/review"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md text-on-surface"
+            >
+              <ClipboardCheck className="w-4 h-4 text-primary" /> Review Queue
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={exportCsv}
@@ -544,7 +599,13 @@ export default function WorkLogsPage() {
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           {weekDates.map((d) => {
             const dayLogs = visibleLogs.filter((w) => w.logDate?.slice(0, 10) === d);
-            const hrs = dayLogs.reduce((sum, w) => sum + (w.hours ?? 0), 0);
+            const approvedHrs = dayLogs
+              .filter((w) => (w.approvalStatus ?? 'APPROVED').toUpperCase() === 'APPROVED')
+              .reduce((sum, w) => sum + (w.hours ?? 0), 0);
+            const pendingHrs = dayLogs
+              .filter((w) => (w.approvalStatus ?? '').toUpperCase() === 'PENDING_REVIEW')
+              .reduce((sum, w) => sum + (w.hours ?? 0), 0);
+            const totalDayHrs = dayLogs.reduce((sum, w) => sum + (w.hours ?? 0), 0);
             const isMissing = missingDays.some((m) => m.date?.slice(0, 10) === d);
             return (
               <div key={d} className="p-3 rounded border border-border bg-background">
@@ -552,14 +613,20 @@ export default function WorkLogsPage() {
                   {formatCalendarDate(d)}
                 </div>
                 <div className="font-headline text-headline-md text-on-surface tabular-nums mt-1">
-                  {hrs}h
+                  {approvedHrs}h{' '}
+                  <span className="font-label text-label-sm text-text-secondary font-normal">approved</span>
                 </div>
+                {pendingHrs > 0 && (
+                  <div className="font-label text-label-sm text-warning tabular-nums">
+                    +{pendingHrs}h awaiting review
+                  </div>
+                )}
                 <div
                   className={`font-label text-label-sm mt-0.5 ${
-                    hrs > 0 ? 'text-success' : isMissing ? 'text-warning' : 'text-text-muted'
+                    totalDayHrs > 0 ? 'text-success' : isMissing ? 'text-warning' : 'text-text-muted'
                   }`}
                 >
-                  {hrs > 0 ? `${dayLogs.length} log(s)` : isMissing ? 'Missing log' : 'No entries'}
+                  {totalDayHrs > 0 ? `${dayLogs.length} log(s)` : isMissing ? 'Missing log' : 'No entries'}
                 </div>
               </div>
             );
@@ -671,6 +738,7 @@ export default function WorkLogsPage() {
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Activity</th>
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Hours</th>
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Status</th>
+                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Approval</th>
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase text-right">
                   Actions
                 </th>
@@ -679,6 +747,10 @@ export default function WorkLogsPage() {
             <tbody className="divide-y divide-border text-body-sm">
               {visibleLogs.map((w) => {
                 const isOwnLog = !authUser?.id || w.userId === authUser.id;
+                const approvalUpper = (w.approvalStatus ?? 'APPROVED').toUpperCase();
+                const isApproved = approvalUpper === 'APPROVED';
+                const isRejected = approvalUpper === 'REJECTED';
+                const canModify = isOwnLog && (!requiresApproval || !isApproved);
                 return (
                   <tr key={w.id} className="hover:bg-surface-subtle/50">
                     <td className="px-4 py-3 font-mono text-mono-sm tabular-nums whitespace-nowrap">
@@ -703,6 +775,12 @@ export default function WorkLogsPage() {
                           Blocker: {w.blockers}
                         </span>
                       )}
+                      {isRejected && w.reviewNote && (
+                        <div className="mt-1.5 p-2 rounded border border-danger/40 bg-danger-tint/40 text-on-danger-tint text-label-sm">
+                          <strong>Reviewer note:</strong> {w.reviewNote}
+                          {w.reviewedAt ? ` · ${formatTimestampAddis(w.reviewedAt)}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">{w.hours ?? 0}h</td>
                     <td className="px-3 py-3">
@@ -711,16 +789,37 @@ export default function WorkLogsPage() {
                         category={w.status}
                       />
                     </td>
+                    <td className="px-3 py-3">
+                      <WorkLogApprovalBadge approvalStatus={w.approvalStatus} />
+                    </td>
                     <td className="px-3 py-3 text-right">
-                      {isOwnLog && (
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(w)}
-                          className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Edit
-                        </button>
-                      )}
+                      {canModify ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(w)}
+                            className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteTarget(w);
+                              setDeleteError(null);
+                              setDeleteConflict(false);
+                            }}
+                            aria-label={`Delete work log on ${formatCalendarDate(w.logDate)}`}
+                            className="h-8 px-2 rounded border border-border-strong bg-surface hover:border-danger hover:text-danger font-label text-label-sm inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                          </button>
+                        </div>
+                      ) : isOwnLog && requiresApproval && isApproved ? (
+                        <span className="inline-flex items-center gap-1 text-label-sm text-text-muted">
+                          <Lock className="w-3 h-3" /> Read-only
+                        </span>
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -863,9 +962,24 @@ export default function WorkLogsPage() {
             onSubmit={handleSaveEdit}
             className="w-full max-w-lg bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3"
           >
-            <h3 className="font-title text-title-md text-on-surface">
-              Edit Work Log ({formatCalendarDate(editingLog.logDate)})
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-title text-title-md text-on-surface">
+                Edit Work Log ({formatCalendarDate(editingLog.logDate)})
+              </h3>
+              <WorkLogApprovalBadge approvalStatus={editingLog.approvalStatus} />
+            </div>
+
+            {editingLog.approvalStatus?.toUpperCase() === 'REJECTED' && editingLog.reviewNote && (
+              <div className="p-2.5 rounded border border-danger/40 bg-danger-tint/40 text-on-danger-tint font-body text-body-sm">
+                <strong>Reviewer note:</strong> {editingLog.reviewNote}
+              </div>
+            )}
+
+            {editingReadOnly && (
+              <div className="p-2.5 rounded border border-border bg-surface-subtle text-text-secondary font-label text-label-sm">
+                Approved work logs are read-only and cannot be edited.
+              </div>
+            )}
 
             {editError && (
               <div
@@ -902,9 +1016,10 @@ export default function WorkLogsPage() {
                   step="0.25"
                   min="0.25"
                   max="24"
+                  disabled={editingReadOnly}
                   value={editHours}
                   onChange={(e) => setEditHours(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm"
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm disabled:bg-surface-subtle"
                 />
               </div>
               <div>
@@ -913,9 +1028,10 @@ export default function WorkLogsPage() {
                 </label>
                 <select
                   id="edit-wl-status"
+                  disabled={editingReadOnly}
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle"
                 >
                   <option value="NOT_STARTED">Not Started</option>
                   <option value="IN_PROGRESS">In Progress</option>
@@ -932,9 +1048,10 @@ export default function WorkLogsPage() {
               <textarea
                 id="edit-wl-activity"
                 rows={3}
+                disabled={editingReadOnly}
                 value={editActivity}
                 onChange={(e) => setEditActivity(e.target.value)}
-                className="w-full p-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                className="w-full p-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle"
               />
             </div>
 
@@ -945,9 +1062,10 @@ export default function WorkLogsPage() {
               <input
                 id="edit-wl-blockers"
                 type="text"
+                disabled={editingReadOnly}
                 value={editBlockers}
                 onChange={(e) => setEditBlockers(e.target.value)}
-                className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+                className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle"
               />
             </div>
 
@@ -961,13 +1079,69 @@ export default function WorkLogsPage() {
               </button>
               <button
                 type="submit"
-                disabled={updateLogMutation.isPending}
+                disabled={editingReadOnly || updateLogMutation.isPending}
                 className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md disabled:opacity-60"
               >
                 {updateLogMutation.isPending ? 'Saving...' : 'Save changes'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Delete Work Log Confirm Dialog */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h3 className="font-title text-title-md text-on-surface">Delete work log?</h3>
+            <p className="font-body text-body-sm text-text-secondary">
+              Delete your {deleteTarget.hours ?? 0}h work log on{' '}
+              <strong>{deleteTarget.taskKey || 'task'}</strong> for{' '}
+              <strong>{formatCalendarDate(deleteTarget.logDate)}</strong>?
+            </p>
+            {deleteError && (
+              <div
+                role="alert"
+                className="p-2.5 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-sm flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{deleteError}</span>
+                {deleteConflict && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteTarget(null);
+                      activeLogsQuery.refetch();
+                    }}
+                    className="h-7 px-2.5 rounded bg-surface border border-border-strong text-on-surface inline-flex items-center gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Reload
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleteLogMutation.isPending}
+                onClick={() => setDeleteTarget(null)}
+                className="h-9 px-3 rounded border border-border-strong bg-surface font-label text-label-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteLogMutation.isPending}
+                onClick={() => deleteLogMutation.mutate(deleteTarget)}
+                className="h-9 px-4 rounded bg-danger text-on-danger font-label text-label-md disabled:opacity-50"
+              >
+                {deleteLogMutation.isPending ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

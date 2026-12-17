@@ -12,7 +12,7 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
-import { formatCalendarDate } from '@/lib/utils/dates';
+import { formatScheduleDateTimeAddis } from '@/lib/utils/dates';
 
 export default function ProjectsListPage() {
   const queryClient = useQueryClient();
@@ -203,7 +203,7 @@ export default function ProjectsListPage() {
 
                   <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-label-sm text-text-secondary">
                     <span className="tabular-nums">
-                      {formatCalendarDate(p.startDate)} → {formatCalendarDate(p.endDate)}
+                      {formatScheduleDateTimeAddis(p.startAt, p.startDate)} → {formatScheduleDateTimeAddis(p.dueAt, p.endDate)}
                     </span>
                     <div className="flex items-center gap-3">
                       <Link href={`/projects/${p.id}`} className="text-primary hover:underline font-label">

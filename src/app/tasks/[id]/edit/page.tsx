@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import {
   AssignmentScopePicker,
@@ -22,9 +23,42 @@ import {
   getActiveAssignees,
   tasksApi,
 } from '@/lib/api/tasks';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canAssignOthers, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import {
+  addisDateTimeToUtcIso,
+  formatScheduleDateTimeAddis,
+  utcIsoToAddisDateTimeInputs,
+} from '@/lib/utils/dates';
+
+function getProjectWindowMs(project?: {
+  startAt?: string;
+  startDate?: string;
+  dueAt?: string;
+  endDate?: string;
+}): { startMs: number | null; dueMs: number | null } {
+  if (!project) return { startMs: null, dueMs: null };
+  let startMs: number | null = null;
+  if (project.startAt) {
+    const ms = new Date(project.startAt).getTime();
+    if (!Number.isNaN(ms)) startMs = ms;
+  } else if (project.startDate) {
+    const iso = addisDateTimeToUtcIso(project.startDate.slice(0, 10), '00:00');
+    if (iso) startMs = new Date(iso).getTime();
+  }
+
+  let dueMs: number | null = null;
+  if (project.dueAt) {
+    const ms = new Date(project.dueAt).getTime();
+    if (!Number.isNaN(ms)) dueMs = ms;
+  } else if (project.endDate) {
+    const iso = addisDateTimeToUtcIso(project.endDate.slice(0, 10), '23:59');
+    if (iso) dueMs = new Date(iso).getTime() + 59_999;
+  }
+
+  return { startMs, dueMs };
+}
 
 export default function EditTaskPage() {
   const params = useParams<{ id: string }>();
@@ -35,14 +69,21 @@ export default function EditTaskPage() {
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canUpdate = hasPermission(permissions, 'tasks', 'update');
+  const canAssign = canAssignOthers(permissions);
 
   const taskQuery = useQuery({
     queryKey: queryKeys.task(taskId),
     queryFn: () => tasksApi.getById(taskId),
-    enabled: Boolean(taskId),
+    enabled: Boolean(taskId) && canUpdate,
   });
 
   const task = taskQuery.data;
+
+  const projectQuery = useQuery({
+    queryKey: queryKeys.project(task?.projectId ?? 'none'),
+    queryFn: () => projectsApi.getById(task!.projectId!),
+    enabled: Boolean(task?.projectId),
+  });
 
   const milestonesQuery = useQuery({
     queryKey: queryKeys.projectMilestones(task?.projectId ?? 'none'),
@@ -57,7 +98,11 @@ export default function EditTaskPage() {
   const [status, setStatus] = useState('TODO');
   const [milestoneId, setMilestoneId] = useState('');
   const [startDate, setStartDate] = useState('');
+  const [startTime, setStartTime] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [dueTime, setDueTime] = useState('');
+  const [startError, setStartError] = useState<string | null>(null);
+  const [dueError, setDueError] = useState<string | null>(null);
   const [estimateHours, setEstimateHours] = useState('');
   const assignmentPickerRef = useRef<AssignmentScopePickerHandle>(null);
   const [assignState, setAssignState] = useState<AssignmentScopeValue>(createDefaultAssignmentScopeValue);
@@ -77,8 +122,14 @@ export default function EditTaskPage() {
     setPriority(task.priority ?? 'MEDIUM');
     setStatus(task.status ?? 'TODO');
     setMilestoneId(task.milestoneId ?? '');
-    setStartDate(task.startDate ? task.startDate.slice(0, 10) : '');
-    setDueDate(task.dueDate ? task.dueDate.slice(0, 10) : '');
+    const hydratedStart = utcIsoToAddisDateTimeInputs(task.startAt, task.startDate, '09:00');
+    const hydratedDue = utcIsoToAddisDateTimeInputs(task.dueAt, task.dueDate, '17:00');
+    setStartDate(hydratedStart.date);
+    setStartTime(hydratedStart.time);
+    setDueDate(hydratedDue.date);
+    setDueTime(hydratedDue.time);
+    setStartError(null);
+    setDueError(null);
     setEstimateHours(task.estimateHours !== undefined ? String(task.estimateHours) : '');
 
     const activeIds = getActiveAssignees(task)
@@ -106,18 +157,31 @@ export default function EditTaskPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!task) throw new Error('Task missing');
+      const startAt =
+        startDate && startTime
+          ? addisDateTimeToUtcIso(startDate, startTime) ?? undefined
+          : undefined;
+      const dueAt =
+        dueDate && dueTime
+          ? addisDateTimeToUtcIso(dueDate, dueTime) ?? undefined
+          : undefined;
+
       await tasksApi.update(taskId, {
         title: title.trim(),
         description: description.trim() || undefined,
         priority,
         status,
         milestoneId: milestoneId || undefined,
+        startAt,
+        dueAt,
         startDate: startDate || undefined,
         dueDate: dueDate || undefined,
         estimateHours: estimateHours ? Number(estimateHours) : undefined,
         version: task.version,
       });
-      await tasksApi.assign(taskId, toTaskAssignInput(assignState));
+      if (canAssign) {
+        await tasksApi.assign(taskId, toTaskAssignInput(assignState));
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.task(taskId) });
@@ -130,6 +194,14 @@ export default function EditTaskPage() {
       if (err instanceof ApiClientError && err.status === 409) {
         setConflictNotice('This was changed by someone else. Reload?');
       } else {
+        if (err instanceof ApiClientError && err.fieldErrors) {
+          if (err.fieldErrors.startAt || err.fieldErrors.startDate) {
+            setStartError(err.fieldErrors.startAt ?? err.fieldErrors.startDate ?? null);
+          }
+          if (err.fieldErrors.dueAt || err.fieldErrors.dueDate) {
+            setDueError(err.fieldErrors.dueAt ?? err.fieldErrors.dueDate ?? null);
+          }
+        }
         setError(err instanceof ApiClientError ? err.title : 'Failed to update task.');
       }
     },
@@ -153,18 +225,7 @@ export default function EditTaskPage() {
   if (permissions && !canUpdate) {
     return (
       <AppShell breadcrumb={['Tasks', 'Edit']}>
-        <EmptyState
-          title="Permission required"
-          description="Your role does not allow editing tasks."
-          action={
-            <Link
-              href={`/tasks/${taskId}`}
-              className="h-9 px-4 rounded border border-border-strong bg-surface font-label text-label-md inline-flex items-center"
-            >
-              Back to task
-            </Link>
-          }
-        />
+        <ForbiddenState backHref={`/tasks/${taskId}`} backLabel="Back to task" />
       </AppShell>
     );
   }
@@ -195,10 +256,13 @@ export default function EditTaskPage() {
 
   const activeAssignees = getActiveAssignees(task);
   const milestones = milestonesQuery.data?.items ?? [];
+  const project = projectQuery.data;
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setStartError(null);
+    setDueError(null);
     setAssignmentError(undefined);
     setConflictNotice(null);
 
@@ -206,15 +270,50 @@ export default function EditTaskPage() {
       setError('Task title must be at least 3 characters.');
       return;
     }
-    if (startDate && dueDate && dueDate < startDate) {
-      setError('Due date must be on or after start date.');
-      return;
+
+    let hasScheduleError = false;
+    if (Boolean(startDate) !== Boolean(startTime)) {
+      setStartError('Provide both start date and start time.');
+      hasScheduleError = true;
     }
-    const scopeError = getAssignmentScopeError(assignState, { resolveDepartmentMembers: true });
-    if (scopeError) {
-      setAssignmentError(scopeError);
-      assignmentPickerRef.current?.focus();
-      return;
+    if (Boolean(dueDate) !== Boolean(dueTime)) {
+      setDueError('Provide both deadline date and time.');
+      hasScheduleError = true;
+    }
+
+    const startIso = startDate && startTime ? addisDateTimeToUtcIso(startDate, startTime) : null;
+    const dueIso = dueDate && dueTime ? addisDateTimeToUtcIso(dueDate, dueTime) : null;
+    const startMs = startIso ? new Date(startIso).getTime() : null;
+    const dueMs = dueIso ? new Date(dueIso).getTime() : null;
+
+    if (startMs !== null && dueMs !== null && dueMs <= startMs) {
+      setDueError('Deadline must be after start time.');
+      hasScheduleError = true;
+    }
+
+    const { startMs: projStartMs, dueMs: projDueMs } = getProjectWindowMs(project);
+    if (startMs !== null) {
+      if ((projStartMs !== null && startMs < projStartMs) || (projDueMs !== null && startMs > projDueMs)) {
+        setStartError('Task start must fall inside the project window.');
+        hasScheduleError = true;
+      }
+    }
+    if (dueMs !== null) {
+      if ((projStartMs !== null && dueMs < projStartMs) || (projDueMs !== null && dueMs > projDueMs)) {
+        setDueError('Task deadline must fall inside the project window.');
+        hasScheduleError = true;
+      }
+    }
+
+    if (hasScheduleError) return;
+
+    if (canAssign) {
+      const scopeError = getAssignmentScopeError(assignState, { resolveDepartmentMembers: true });
+      if (scopeError) {
+        setAssignmentError(scopeError);
+        assignmentPickerRef.current?.focus();
+        return;
+      }
     }
     if (saveMutation.isPending) return;
     saveMutation.mutate();
@@ -269,9 +368,17 @@ export default function EditTaskPage() {
         )}
 
         <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-          <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
-            Basic information
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+            <h2 className="font-title text-title-md text-on-surface">
+              Basic information
+            </h2>
+            {project && (project.startAt || project.startDate || project.dueAt || project.endDate) && (
+              <span className="font-label text-label-sm text-text-secondary">
+                Project window: {formatScheduleDateTimeAddis(project.startAt, project.startDate)} →{' '}
+                {formatScheduleDateTimeAddis(project.dueAt, project.endDate)}
+              </span>
+            )}
+          </div>
           <div>
             <label htmlFor="edit-title" className="block font-label text-label-md text-on-surface mb-1">
               Title
@@ -296,7 +403,7 @@ export default function EditTaskPage() {
               className="w-full p-3 rounded border border-border-strong bg-surface text-body-sm"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="edit-status" className="block font-label text-label-md text-on-surface mb-1">
                 Status
@@ -330,30 +437,6 @@ export default function EditTaskPage() {
               </select>
             </div>
             <div>
-              <label htmlFor="edit-start" className="block font-label text-label-md text-on-surface mb-1">
-                Start Date
-              </label>
-              <input
-                id="edit-start"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
-              />
-            </div>
-            <div>
-              <label htmlFor="edit-due" className="block font-label text-label-md text-on-surface mb-1">
-                Due Date
-              </label>
-              <input
-                id="edit-due"
-                type="date"
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
-              />
-            </div>
-            <div>
               <label htmlFor="edit-estimate" className="block font-label text-label-md text-on-surface mb-1">
                 Estimate (h)
               </label>
@@ -365,6 +448,67 @@ export default function EditTaskPage() {
                 onChange={(e) => setEstimateHours(e.target.value)}
                 className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm tabular-nums"
               />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="edit-start" className="block font-label text-label-md text-on-surface mb-1">
+                Start (EAT)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  id="edit-start"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setStartError(null);
+                  }}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+                <input
+                  id="edit-start-time"
+                  type="time"
+                  aria-label="Start time (EAT)"
+                  value={startTime}
+                  onChange={(e) => {
+                    setStartTime(e.target.value);
+                    setStartError(null);
+                  }}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+              </div>
+              {startError && <p className="mt-1 text-label-sm text-danger">{startError}</p>}
+            </div>
+            <div>
+              <label htmlFor="edit-due" className="block font-label text-label-md text-on-surface mb-1">
+                Deadline (EAT)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  id="edit-due"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => {
+                    setDueDate(e.target.value);
+                    setDueError(null);
+                  }}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+                <input
+                  id="edit-due-time"
+                  type="time"
+                  aria-label="Deadline time (EAT)"
+                  value={dueTime}
+                  onChange={(e) => {
+                    setDueTime(e.target.value);
+                    setDueError(null);
+                  }}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+              </div>
+              {dueError && <p className="mt-1 text-label-sm text-danger">{dueError}</p>}
             </div>
           </div>
 
@@ -390,7 +534,7 @@ export default function EditTaskPage() {
           )}
         </section>
 
-        {activeAssignees.length > 0 && (
+        {canAssign && activeAssignees.length > 0 && (
           <section className="bg-surface border border-border rounded-md p-gutter-md flex flex-col gap-2">
             <h2 className="font-title text-title-sm text-on-surface">
               Current active assignees ({activeAssignees.length})
@@ -420,19 +564,21 @@ export default function EditTaskPage() {
           </section>
         )}
 
-        <section className="flex flex-col gap-2">
-          <h2 className="font-title text-title-md text-on-surface">Reassign / Update Assignment</h2>
-          <AssignmentScopePicker
-            ref={assignmentPickerRef}
-            value={assignState}
-            onChange={setAssignState}
-            error={assignmentError}
-            onClearError={() => setAssignmentError(undefined)}
-            allowMultipleUsers
-            resolveDepartmentMembers
-            showLateJoinersOption
-          />
-        </section>
+        {canAssign && (
+          <section className="flex flex-col gap-2">
+            <h2 className="font-title text-title-md text-on-surface">Reassign / Update Assignment</h2>
+            <AssignmentScopePicker
+              ref={assignmentPickerRef}
+              value={assignState}
+              onChange={setAssignState}
+              error={assignmentError}
+              onClearError={() => setAssignmentError(undefined)}
+              allowMultipleUsers
+              resolveDepartmentMembers
+              showLateJoinersOption
+            />
+          </section>
+        )}
 
         <div className="flex items-center justify-end gap-2">
           <Link

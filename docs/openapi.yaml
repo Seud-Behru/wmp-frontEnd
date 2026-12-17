@@ -51,6 +51,15 @@ definitions:
       user:
         $ref: '#/definitions/auth.UserProfile'
     type: object
+  auth.ChangePasswordInput:
+    properties:
+      confirmPassword:
+        type: string
+      currentPassword:
+        type: string
+      newPassword:
+        type: string
+    type: object
   auth.ForgotPasswordInput:
     properties:
       email:
@@ -101,6 +110,8 @@ definitions:
         type: string
       id:
         type: string
+      mustChangePassword:
+        type: boolean
       orgId:
         type: string
       status:
@@ -193,6 +204,8 @@ definitions:
     type: object
   dashboards.DashboardTaskSummary:
     properties:
+      dueAt:
+        type: string
       dueDate:
         type: string
       id:
@@ -200,6 +213,8 @@ definitions:
       key:
         type: string
       priority:
+        type: string
+      startAt:
         type: string
       status:
         type: string
@@ -227,6 +242,10 @@ definitions:
     type: object
   dashboards.PersonalDashboard:
     properties:
+      approvedHours:
+        type: number
+      awaitingReviewHours:
+        type: number
       dueSoonTasks:
         items:
           $ref: '#/definitions/dashboards.DashboardTaskSummary'
@@ -252,8 +271,12 @@ definitions:
     type: object
   dashboards.PersonalKPIs:
     properties:
+      approvedHours:
+        type: number
       assignedTasks:
         type: integer
+      awaitingReviewHours:
+        type: number
       blockedTasks:
         type: integer
       completedTasks:
@@ -263,6 +286,10 @@ definitions:
     type: object
   dashboards.ProjectKPIs:
     properties:
+      approvedHours:
+        type: number
+      awaitingReviewHours:
+        type: number
       blockedRatio:
         type: number
       blockedTasks:
@@ -382,6 +409,128 @@ definitions:
         items:
           $ref: '#/definitions/imports.ValidationIssue'
         type: array
+    type: object
+  invitations.AcceptInviteInput:
+    properties:
+      confirmPassword:
+        type: string
+      fullName:
+        type: string
+      password:
+        type: string
+      token:
+        type: string
+    type: object
+  invitations.CreateInvitationInput:
+    properties:
+      departmentId:
+        type: string
+      email:
+        type: string
+      expiresAt:
+        type: string
+      role:
+        description: The invited system role. OWNER cannot be assigned through invitations.
+        enum:
+        - ADMIN
+        - MANAGER
+        - DEPARTMENT_HEAD
+        - TEAM_LEAD
+        - TEAM_LEADER
+        - MEMBER
+        - EMPLOYEE
+        - INTERN
+        - GUEST
+        - VIEWER
+        type: string
+      teamId:
+        type: string
+    type: object
+  invitations.Invitation:
+    properties:
+      acceptedAt:
+        type: string
+      createdAt:
+        type: string
+      departmentId:
+        type: string
+      departmentName:
+        type: string
+      email:
+        type: string
+      expiresAt:
+        type: string
+      id:
+        type: string
+      invitedBy:
+        type: string
+      orgId:
+        type: string
+      revokedAt:
+        type: string
+      role:
+        enum:
+        - ADMIN
+        - MANAGER
+        - DEPARTMENT_HEAD
+        - TEAM_LEAD
+        - TEAM_LEADER
+        - MEMBER
+        - EMPLOYEE
+        - INTERN
+        - GUEST
+        - VIEWER
+        type: string
+      status:
+        type: string
+      teamId:
+        type: string
+      teamName:
+        type: string
+      updatedAt:
+        type: string
+    type: object
+  invitations.PagedInvitations:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/invitations.Invitation'
+        type: array
+      page:
+        type: integer
+      pageSize:
+        type: integer
+      total:
+        type: integer
+    type: object
+  invitations.ResendInvitationInput:
+    properties:
+      expiresAt:
+        type: string
+    type: object
+  invitations.ValidateInvitationResponse:
+    properties:
+      departmentName:
+        type: string
+      email:
+        type: string
+      expiresAt:
+        type: string
+      role:
+        enum:
+        - ADMIN
+        - MANAGER
+        - DEPARTMENT_HEAD
+        - TEAM_LEAD
+        - TEAM_LEADER
+        - MEMBER
+        - EMPLOYEE
+        - INTERN
+        - GUEST
+        - VIEWER
+        type: string
+      teamName:
+        type: string
     type: object
   notifications.NotificationItem:
     properties:
@@ -522,6 +671,8 @@ definitions:
         type: string
       headId:
         type: string
+      headName:
+        type: string
       id:
         type: string
       memberCount:
@@ -650,6 +801,16 @@ definitions:
       total:
         type: integer
     type: object
+  org.SetDepartmentHeadInput:
+    properties:
+      userId:
+        type: string
+    type: object
+  org.SetTeamLeadInput:
+    properties:
+      userId:
+        type: string
+    type: object
   org.Team:
     properties:
       archivedAt:
@@ -663,6 +824,8 @@ definitions:
       id:
         type: string
       leadId:
+        type: string
+      leadName:
         type: string
       memberCount:
         type: integer
@@ -795,9 +958,17 @@ definitions:
         type: boolean
       amount:
         type: number
+      appliesTo:
+        type: string
       appliesToId:
         type: string
       appliesToType:
+        description: Policy scope. Target fields depend on the selected scope.
+        enum:
+        - ORG
+        - DEPARTMENT
+        - TEAM
+        - USER
         type: string
       graceHours:
         type: integer
@@ -806,6 +977,10 @@ definitions:
       mode:
         type: string
       name:
+        type: string
+      targetId:
+        type: string
+      targetUserId:
         type: string
     type: object
   penalties.MyPenaltiesPage:
@@ -874,6 +1049,12 @@ definitions:
       appliesToId:
         type: string
       appliesToType:
+        description: Policy scope. Target fields depend on the selected scope.
+        enum:
+        - ORG
+        - DEPARTMENT
+        - TEAM
+        - USER
         type: string
       createdAt:
         type: string
@@ -890,6 +1071,10 @@ definitions:
       name:
         type: string
       orgId:
+        type: string
+      targetName:
+        type: string
+      targetUserId:
         type: string
       updatedAt:
         type: string
@@ -964,9 +1149,17 @@ definitions:
         type: boolean
       amount:
         type: number
+      appliesTo:
+        type: string
       appliesToId:
         type: string
       appliesToType:
+        description: Policy scope. Target fields depend on the selected scope.
+        enum:
+        - ORG
+        - DEPARTMENT
+        - TEAM
+        - USER
         type: string
       graceHours:
         type: integer
@@ -975,6 +1168,10 @@ definitions:
       mode:
         type: string
       name:
+        type: string
+      targetId:
+        type: string
+      targetUserId:
         type: string
       version:
         type: integer
@@ -1047,7 +1244,10 @@ definitions:
         type: string
       description:
         type: string
+      dueAt:
+        type: string
       endDate:
+        description: Deprecated
         type: string
       key:
         type: string
@@ -1055,7 +1255,10 @@ definitions:
         type: string
       ownerId:
         type: string
+      startAt:
+        type: string
       startDate:
+        description: Deprecated
         type: string
       status:
         type: string
@@ -1129,7 +1332,10 @@ definitions:
         type: string
       description:
         type: string
+      dueAt:
+        type: string
       endDate:
+        description: 'Deprecated: read-only, use dueAt'
         type: string
       id:
         type: string
@@ -1143,7 +1349,10 @@ definitions:
         type: string
       percentComplete:
         type: number
+      startAt:
+        type: string
       startDate:
+        description: 'Deprecated: read-only, use startAt'
         type: string
       status:
         type: string
@@ -1231,13 +1440,19 @@ definitions:
         type: string
       description:
         type: string
+      dueAt:
+        type: string
       endDate:
+        description: Deprecated
         type: string
       name:
         type: string
       ownerId:
         type: string
+      startAt:
+        type: string
       startDate:
+        description: Deprecated
         type: string
       status:
         type: string
@@ -1285,6 +1500,8 @@ definitions:
         items:
           $ref: '#/definitions/rbac.RolePermission'
         type: array
+      role:
+        type: string
       roles:
         items:
           $ref: '#/definitions/rbac.UserRoleAssignment'
@@ -1442,6 +1659,8 @@ definitions:
         $ref: '#/definitions/tasks.AssignTaskInput'
       description:
         type: string
+      dueAt:
+        type: string
       dueDate:
         type: string
       estimateHours:
@@ -1453,6 +1672,8 @@ definitions:
       priority:
         type: string
       projectId:
+        type: string
+      startAt:
         type: string
       startDate:
         type: string
@@ -1478,6 +1699,8 @@ definitions:
       depth:
         type: integer
       description:
+        type: string
+      dueAt:
         type: string
       dueDate:
         type: string
@@ -1508,6 +1731,8 @@ definitions:
       seq:
         type: integer
       sourceRefId:
+        type: string
+      startAt:
         type: string
       startDate:
         type: string
@@ -1610,6 +1835,8 @@ definitions:
     properties:
       description:
         type: string
+      dueAt:
+        type: string
       dueDate:
         type: string
       estimateHours:
@@ -1618,11 +1845,20 @@ definitions:
         type: string
       priority:
         type: string
+      startAt:
+        type: string
       startDate:
         type: string
       status:
         type: string
       title:
+        type: string
+      version:
+        type: integer
+    type: object
+  worklogs.ApproveWorkLogInput:
+    properties:
+      note:
         type: string
       version:
         type: integer
@@ -1696,6 +1932,13 @@ definitions:
         type: string
       taskTitle:
         type: string
+    type: object
+  worklogs.RejectWorkLogInput:
+    properties:
+      note:
+        type: string
+      version:
+        type: integer
     type: object
   worklogs.TimeEntriesPage:
     properties:
@@ -1780,6 +2023,8 @@ definitions:
     properties:
       activity:
         type: string
+      approvalStatus:
+        type: string
       blockers:
         type: string
       createdAt:
@@ -1796,6 +2041,12 @@ definitions:
         description: YYYY-MM-DD
         type: string
       orgId:
+        type: string
+      reviewNote:
+        type: string
+      reviewedAt:
+        type: string
+      reviewedBy:
         type: string
       status:
         type: string
@@ -1930,6 +2181,51 @@ paths:
       summary: Search append-only audit log (admin/manager scoped)
       tags:
       - Audit
+  /auth/accept-invite:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invite acceptance payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/invitations.AcceptInviteInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.AuthTokensResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Accept an invitation, activate account, and issue session
+      tags:
+      - Auth
   /auth/forgot-password:
     post:
       consumes:
@@ -1963,6 +2259,50 @@ paths:
           schema:
             $ref: '#/definitions/helpers.ProblemDetail'
       summary: Request password reset OTP
+      tags:
+      - Auth
+  /auth/change-password:
+    post:
+      consumes:
+      - application/json
+      description: Verifies the current password, applies the password policy, clears mustChangePassword, and revokes other refresh sessions. While mustChangePassword is true, only this endpoint, GET /me, and logout are allowed.
+      parameters:
+      - description: Current and new password values
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ChangePasswordInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "403":
+          description: Password change is required
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Change authenticated user's password
       tags:
       - Auth
   /auth/login:
@@ -2028,6 +2368,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/auth.AuthTokensResponse'
+        "403":
+          description: Password change is required
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
         "401":
           description: Unauthorized
           schema:
@@ -2043,35 +2387,22 @@ paths:
     post:
       consumes:
       - application/json
-      description: Creates an INVITED user and emails a 6-digit verification OTP.
-        Always returns a neutral 201 message so email existence is never disclosed.
+      description: Self-registration is disabled; new users must join via an administrator
+        or department head invitation.
       parameters:
-      - description: Registration details
+      - description: Unused
         in: body
         name: request
-        required: true
         schema:
           $ref: '#/definitions/auth.RegisterInput'
       produces:
       - application/json
       responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/auth.MessageResponse'
-        "400":
-          description: Bad Request
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/helpers.ProblemDetail'
-        "422":
-          description: Unprocessable Entity
-          schema:
-            $ref: '#/definitions/helpers.ProblemDetail'
-        "429":
-          description: Too Many Requests
-          schema:
-            $ref: '#/definitions/helpers.ProblemDetail'
-      summary: Register a new user account
+      summary: Public registration disabled (invitation required)
       tags:
       - Auth
   /auth/resend-otp:
@@ -2317,6 +2648,51 @@ paths:
       security:
       - BearerAuth: []
       summary: Update department
+      tags:
+      - Organization
+  /departments/{id}/head:
+    put:
+      consumes:
+      - application/json
+      description: Assigns an ACTIVE user as the department head.
+      parameters:
+      - description: Department UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Department head user
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.SetDepartmentHeadInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Department'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Assign a department head
       tags:
       - Organization
   /departments/{id}/members:
@@ -2659,6 +3035,189 @@ paths:
       summary: Roll back untouched records created by an import batch (admin only)
       tags:
       - Imports
+  /invitations:
+    get:
+      parameters:
+      - description: PENDING | ACCEPTED | EXPIRED | REVOKED
+        in: query
+        name: status
+        type: string
+      - description: Email search
+        in: query
+        name: q
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/invitations.PagedInvitations'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: List invitations (filtered by computed status)
+      tags:
+      - Invitations
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invitation details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/invitations.CreateInvitationInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/invitations.Invitation'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Create and email an organization invitation
+      tags:
+      - Invitations
+  /invitations/{id}:
+    delete:
+      parameters:
+      - description: Invitation UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/invitations.Invitation'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Revoke a pending or expired invitation
+      tags:
+      - Invitations
+  /invitations/{id}/resend:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invitation UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New expiry timestamp
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/invitations.ResendInvitationInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/invitations.Invitation'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Resend an invitation with a new token and expiry
+      tags:
+      - Invitations
+  /invitations/validate:
+    get:
+      parameters:
+      - description: Raw invitation token
+        in: query
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/invitations.ValidateInvitationResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "410":
+          description: Gone
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      summary: Validate an invitation token
+      tags:
+      - Invitations
   /me:
     get:
       description: Returns the profile of the caller identified by the verified JWT
@@ -4341,6 +4900,51 @@ paths:
       summary: Update team
       tags:
       - Organization
+  /teams/{id}/lead:
+    put:
+      consumes:
+      - application/json
+      description: Assigns an ACTIVE member of the team's department as team lead.
+      parameters:
+      - description: Team UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Team lead user
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/org.SetTeamLeadInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/org.Team'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Assign a team lead
+      tags:
+      - Organization
   /teams/{id}/members:
     get:
       parameters:
@@ -4780,6 +5384,43 @@ paths:
       tags:
       - WorkLogs
   /work-logs/{id}:
+    delete:
+      parameters:
+      - description: Work Log UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Expected work log version
+        in: query
+        name: version
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Delete a work log (interns may only delete PENDING_REVIEW or REJECTED
+        logs)
+      tags:
+      - WorkLogs
     patch:
       consumes:
       - application/json
@@ -4805,6 +5446,140 @@ paths:
       security:
       - BearerAuth: []
       summary: Update existing work log within edit window and open work period
+      tags:
+      - WorkLogs
+  /work-logs/{id}/approve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work Log UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Optional review note and version
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/worklogs.ApproveWorkLogInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLog'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Approve an intern work log
+      tags:
+      - WorkLogs
+  /work-logs/{id}/reject:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Work Log UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Rejection note (required) and optional version
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/worklogs.RejectWorkLogInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLog'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: Reject an intern work log (note required)
+      tags:
+      - WorkLogs
+  /work-logs/review-queue:
+    get:
+      parameters:
+      - description: PENDING_REVIEW | APPROVED | REJECTED (default PENDING_REVIEW)
+        in: query
+        name: status
+        type: string
+      - description: Filter by team UUID
+        in: query
+        name: teamId
+        type: string
+      - description: Filter by department UUID
+        in: query
+        name: departmentId
+        type: string
+      - description: Filter by intern user UUID
+        in: query
+        name: userId
+        type: string
+      - description: Start date (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: End date (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Items per page
+        in: query
+        name: pageSize
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/worklogs.WorkLogsPage'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/helpers.ProblemDetail'
+      security:
+      - BearerAuth: []
+      summary: List intern work logs awaiting review (scoped by team/department/all)
       tags:
       - WorkLogs
   /work-periods:

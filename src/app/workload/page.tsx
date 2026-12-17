@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Circle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import { AvatarCircle } from '@/components/ui/Badges';
 import { ApiClientError } from '@/lib/api/client';
@@ -12,42 +13,53 @@ import { orgApi } from '@/lib/api/org';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { getActiveAssignees, getUserInitials, tasksApi } from '@/lib/api/tasks';
 import { usersApi } from '@/lib/api/users';
+import { canViewTeamWorkload } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 
 export default function TeamWorkloadPage() {
+  const permissions = useAuthSession((s) => s.permissions);
+  const canViewWorkload = canViewTeamWorkload(permissions);
+
   const [teamFilter, setTeamFilter] = useState('ALL');
 
   const usersQuery = useQuery({
     queryKey: queryKeys.users({ page: 1, pageSize: 100, status: 'ACTIVE' }),
     queryFn: () => usersApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+    enabled: canViewWorkload,
   });
 
   const teamsQuery = useQuery({
     queryKey: queryKeys.teams({ page: 1, pageSize: 100 }),
     queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
+    enabled: canViewWorkload,
   });
 
+  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
+  const singleTeamId = teams.length === 1 ? teams[0]?.id ?? 'ALL' : null;
+  const effectiveTeamFilter = singleTeamId ?? teamFilter;
+
   const teamMembersQuery = useQuery({
-    queryKey: queryKeys.unitMembers('teams', teamFilter),
-    queryFn: () => orgApi.listUnitMembers('teams', teamFilter),
-    enabled: teamFilter !== 'ALL',
+    queryKey: queryKeys.unitMembers('teams', effectiveTeamFilter),
+    queryFn: () => orgApi.listUnitMembers('teams', effectiveTeamFilter),
+    enabled: canViewWorkload && effectiveTeamFilter !== 'ALL',
   });
 
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks({ page: 1, pageSize: 100 }),
     queryFn: () => tasksApi.list({ page: 1, pageSize: 100 }),
+    enabled: canViewWorkload,
   });
 
   const users = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data]);
-  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
   const tasks = useMemo(
     () => (tasksQuery.data?.items ?? []).filter((t) => !t.archivedAt && t.status !== 'DONE'),
     [tasksQuery.data]
   );
 
   const teamMemberIds = useMemo(() => {
-    if (teamFilter === 'ALL') return null;
+    if (effectiveTeamFilter === 'ALL') return null;
     return new Set((teamMembersQuery.data?.items ?? []).map((m) => m.userId).filter(Boolean));
-  }, [teamFilter, teamMembersQuery.data]);
+  }, [effectiveTeamFilter, teamMembersQuery.data]);
 
   const members = useMemo(() => {
     return users
@@ -83,7 +95,15 @@ export default function TeamWorkloadPage() {
   const isLoading =
     usersQuery.isLoading ||
     tasksQuery.isLoading ||
-    (teamFilter !== 'ALL' && teamMembersQuery.isLoading);
+    (effectiveTeamFilter !== 'ALL' && teamMembersQuery.isLoading);
+
+  if (permissions && !canViewWorkload) {
+    return (
+      <AppShell breadcrumb={['Team Workload']}>
+        <ForbiddenState />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell breadcrumb={['Team Workload']}>
@@ -96,11 +116,12 @@ export default function TeamWorkloadPage() {
         </div>
         <select
           aria-label="Filter by team"
-          value={teamFilter}
+          value={effectiveTeamFilter}
+          disabled={teams.length <= 1}
           onChange={(e) => setTeamFilter(e.target.value)}
-          className="h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+          className="h-9 px-3 rounded border border-border-strong bg-surface text-body-sm disabled:opacity-80"
         >
-          <option value="ALL">All teams</option>
+          {teams.length > 1 && <option value="ALL">All teams</option>}
           {teams.map((t) => (
             <option key={t.id} value={t.id}>
               {t.name}

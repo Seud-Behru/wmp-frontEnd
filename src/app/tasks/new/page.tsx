@@ -9,6 +9,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import {
   AssignmentScopePicker,
@@ -21,9 +22,15 @@ import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canCreateProject, canCreateTask } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import {
+  addisDateTimeToUtcIso,
+  formatScheduleDateTimeAddis,
+  getDefaultEndOfWorkdayAddis,
+  getDefaultStartAddis,
+} from '@/lib/utils/dates';
 
 const assignmentScopeSchema = z.object({
   scope: z.enum(['INDIVIDUAL', 'TEAM', 'DEPARTMENT']),
@@ -53,11 +60,42 @@ const createTaskSchema = z
     priority: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']),
     status: z.enum(['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE']),
     startDate: z.string().optional(),
+    startTime: z.string().optional(),
     dueDate: z.string().optional(),
+    dueTime: z.string().optional(),
     estimateHours: z.coerce.number().min(0, 'Estimate cannot be negative.').max(2000).optional(),
     assignment: assignmentScopeSchema,
   })
   .superRefine((vals, ctx) => {
+    const hasStartDate = Boolean(vals.startDate);
+    const hasStartTime = Boolean(vals.startTime);
+    if (hasStartDate !== hasStartTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide both start date and start time.',
+        path: ['startDate'],
+      });
+    }
+    const hasDueDate = Boolean(vals.dueDate);
+    const hasDueTime = Boolean(vals.dueTime);
+    if (hasDueDate !== hasDueTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide both deadline date and time.',
+        path: ['dueDate'],
+      });
+    }
+    if (vals.startDate && vals.startTime && vals.dueDate && vals.dueTime) {
+      const startIso = addisDateTimeToUtcIso(vals.startDate, vals.startTime);
+      const dueIso = addisDateTimeToUtcIso(vals.dueDate, vals.dueTime);
+      if (startIso && dueIso && new Date(dueIso).getTime() <= new Date(startIso).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Deadline must be after start time.',
+          path: ['dueDate'],
+        });
+      }
+    }
     const err = getAssignmentScopeError(vals.assignment, { resolveDepartmentMembers: true });
     if (err) {
       ctx.addIssue({
@@ -70,6 +108,34 @@ const createTaskSchema = z
 
 type CreateTaskForm = z.infer<typeof createTaskSchema>;
 
+function getProjectWindowMs(project?: {
+  startAt?: string;
+  startDate?: string;
+  dueAt?: string;
+  endDate?: string;
+}): { startMs: number | null; dueMs: number | null } {
+  if (!project) return { startMs: null, dueMs: null };
+  let startMs: number | null = null;
+  if (project.startAt) {
+    const ms = new Date(project.startAt).getTime();
+    if (!Number.isNaN(ms)) startMs = ms;
+  } else if (project.startDate) {
+    const iso = addisDateTimeToUtcIso(project.startDate.slice(0, 10), '00:00');
+    if (iso) startMs = new Date(iso).getTime();
+  }
+
+  let dueMs: number | null = null;
+  if (project.dueAt) {
+    const ms = new Date(project.dueAt).getTime();
+    if (!Number.isNaN(ms)) dueMs = ms;
+  } else if (project.endDate) {
+    const iso = addisDateTimeToUtcIso(project.endDate.slice(0, 10), '23:59');
+    if (iso) dueMs = new Date(iso).getTime() + 59_999;
+  }
+
+  return { startMs, dueMs };
+}
+
 function CreateTaskInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -78,14 +144,20 @@ function CreateTaskInner() {
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canCreate = hasPermission(permissions, 'tasks', 'create');
+  const canCreate = canCreateTask(permissions);
 
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects({ page: 1, pageSize: 100, status: 'ACTIVE' }),
     queryFn: () => projectsApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+    enabled: canCreate,
   });
 
   const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
+  const defaultSchedule = useMemo(() => {
+    const start = getDefaultStartAddis();
+    const due = getDefaultEndOfWorkdayAddis(start.date, start.time);
+    return { start, due };
+  }, []);
 
   const assignmentPickerRef = useRef<AssignmentScopePickerHandle>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -106,12 +178,20 @@ function CreateTaskInner() {
       milestoneId: '',
       priority: 'MEDIUM',
       status: 'TODO',
+      startDate: defaultSchedule.start.date,
+      startTime: defaultSchedule.start.time,
+      dueDate: defaultSchedule.due.date,
+      dueTime: defaultSchedule.due.time,
       estimateHours: 8,
       assignment: createDefaultAssignmentScopeValue(),
     },
   });
 
   const selectedProjectId = watch('projectId');
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId),
+    [projects, selectedProjectId]
+  );
 
   useEffect(() => {
     if (!selectedProjectId && projects.length > 0) {
@@ -134,14 +214,25 @@ function CreateTaskInner() {
   const milestones = milestonesQuery.data?.items ?? [];
 
   const createMutation = useMutation({
-    mutationFn: (values: CreateTaskForm) =>
-      tasksApi.create({
+    mutationFn: (values: CreateTaskForm) => {
+      const startAt =
+        values.startDate && values.startTime
+          ? addisDateTimeToUtcIso(values.startDate, values.startTime) ?? undefined
+          : undefined;
+      const dueAt =
+        values.dueDate && values.dueTime
+          ? addisDateTimeToUtcIso(values.dueDate, values.dueTime) ?? undefined
+          : undefined;
+
+      return tasksApi.create({
         projectId: values.projectId,
         milestoneId: values.milestoneId || undefined,
         title: values.title,
         description: values.description?.trim() || undefined,
         priority: values.priority,
         status: values.status,
+        startAt,
+        dueAt,
         startDate: values.startDate || undefined,
         dueDate: values.dueDate || undefined,
         estimateHours:
@@ -149,7 +240,8 @@ function CreateTaskInner() {
             ? values.estimateHours
             : undefined,
         assign: toTaskAssignInput(values.assignment),
-      }),
+      });
+    },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
@@ -168,6 +260,14 @@ function CreateTaskInner() {
         'dueDate',
         'estimateHours',
       ]);
+      if (err instanceof ApiClientError && err.fieldErrors) {
+        if (err.fieldErrors.startAt) {
+          setError('startDate', { type: 'server', message: err.fieldErrors.startAt });
+        }
+        if (err.fieldErrors.dueAt) {
+          setError('dueDate', { type: 'server', message: err.fieldErrors.dueAt });
+        }
+      }
       setFormError(err instanceof ApiClientError ? err.title : 'Could not create task.');
     },
   });
@@ -175,28 +275,53 @@ function CreateTaskInner() {
   if (permissions && !canCreate) {
     return (
       <AppShell breadcrumb={['Tasks', 'Create task']}>
-        <EmptyState
-          title="Permission required"
-          description="Your role does not allow creating tasks."
-          action={
-            <Link
-              href="/my-tasks"
-              className="h-9 px-4 rounded border border-border-strong bg-surface font-label text-label-md inline-flex items-center"
-            >
-              Back to My Tasks
-            </Link>
-          }
-        />
+        <ForbiddenState backHref="/my-tasks" backLabel="Back to My Tasks" />
       </AppShell>
     );
   }
 
   const onSubmit = (values: CreateTaskForm) => {
     setFormError(null);
-    if (values.startDate && values.dueDate && values.dueDate < values.startDate) {
-      setFormError('Due date must be on or after start date.');
+    clearErrors(['startDate', 'dueDate']);
+
+    const startIso =
+      values.startDate && values.startTime
+        ? addisDateTimeToUtcIso(values.startDate, values.startTime)
+        : null;
+    const dueIso =
+      values.dueDate && values.dueTime
+        ? addisDateTimeToUtcIso(values.dueDate, values.dueTime)
+        : null;
+    const startMs = startIso ? new Date(startIso).getTime() : null;
+    const dueMs = dueIso ? new Date(dueIso).getTime() : null;
+
+    if (startMs !== null && dueMs !== null && dueMs <= startMs) {
+      setError('dueDate', { type: 'manual', message: 'Deadline must be after start time.' });
       return;
     }
+
+    const { startMs: projStartMs, dueMs: projDueMs } = getProjectWindowMs(selectedProject);
+    let hasWindowError = false;
+    if (startMs !== null) {
+      if ((projStartMs !== null && startMs < projStartMs) || (projDueMs !== null && startMs > projDueMs)) {
+        setError('startDate', {
+          type: 'manual',
+          message: 'Task start must fall inside the project window.',
+        });
+        hasWindowError = true;
+      }
+    }
+    if (dueMs !== null) {
+      if ((projStartMs !== null && dueMs < projStartMs) || (projDueMs !== null && dueMs > projDueMs)) {
+        setError('dueDate', {
+          type: 'manual',
+          message: 'Task deadline must fall inside the project window.',
+        });
+        hasWindowError = true;
+      }
+    }
+    if (hasWindowError) return;
+
     if (createMutation.isPending) return;
     createMutation.mutate(values);
   };
@@ -231,12 +356,14 @@ function CreateTaskInner() {
           title="No active projects available"
           description="Create or activate a project before creating tasks."
           action={
-            <Link
-              href="/projects/new"
-              className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center"
-            >
-              Create project
-            </Link>
+            canCreateProject(permissions) ? (
+              <Link
+                href="/projects/new"
+                className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center"
+              >
+                Create project
+              </Link>
+            ) : undefined
           }
         />
       ) : (
@@ -327,10 +454,19 @@ function CreateTaskInner() {
 
           {/* Scheduling & Organization */}
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
-            <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
-              Scheduling &amp; Organization
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+              <h2 className="font-title text-title-md text-on-surface">
+                Scheduling &amp; Organization
+              </h2>
+              {selectedProject && (selectedProject.startAt || selectedProject.startDate || selectedProject.dueAt || selectedProject.endDate) && (
+                <span className="font-label text-label-sm text-text-secondary">
+                  Project window: {formatScheduleDateTimeAddis(selectedProject.startAt, selectedProject.startDate)} →{' '}
+                  {formatScheduleDateTimeAddis(selectedProject.dueAt, selectedProject.endDate)}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label htmlFor="task-status" className="block font-label text-label-md text-on-surface mb-1">
                   Initial Status
@@ -362,28 +498,6 @@ function CreateTaskInner() {
                 </select>
               </div>
               <div>
-                <label htmlFor="task-start" className="block font-label text-label-md text-on-surface mb-1">
-                  Start Date
-                </label>
-                <input
-                  id="task-start"
-                  type="date"
-                  {...register('startDate')}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="task-due" className="block font-label text-label-md text-on-surface mb-1">
-                  Due Date
-                </label>
-                <input
-                  id="task-due"
-                  type="date"
-                  {...register('dueDate')}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
-                />
-              </div>
-              <div>
                 <label htmlFor="task-estimate" className="block font-label text-label-md text-on-surface mb-1">
                   Estimate (hours)
                 </label>
@@ -397,6 +511,51 @@ function CreateTaskInner() {
                 {errors.estimateHours && (
                   <p className="mt-1 text-label-sm text-danger">{errors.estimateHours.message}</p>
                 )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="task-start" className="block font-label text-label-md text-on-surface mb-1">
+                  Start (EAT)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    id="task-start"
+                    type="date"
+                    {...register('startDate')}
+                    className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                  />
+                  <input
+                    id="task-start-time"
+                    type="time"
+                    aria-label="Start time (EAT)"
+                    {...register('startTime')}
+                    className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                  />
+                </div>
+                {errors.startDate && <p className="mt-1 text-label-sm text-danger">{errors.startDate.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="task-due" className="block font-label text-label-md text-on-surface mb-1">
+                  Deadline (EAT)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    id="task-due"
+                    type="date"
+                    {...register('dueDate')}
+                    className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                  />
+                  <input
+                    id="task-due-time"
+                    type="time"
+                    aria-label="Deadline time (EAT)"
+                    {...register('dueTime')}
+                    className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                  />
+                </div>
+                {errors.dueDate && <p className="mt-1 text-label-sm text-danger">{errors.dueDate.message}</p>}
               </div>
             </div>
 

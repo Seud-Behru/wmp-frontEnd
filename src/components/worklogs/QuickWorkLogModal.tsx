@@ -7,10 +7,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { LoadingState } from '@/components/feedback/States';
+import { WorkLogApprovalBadge } from '@/components/ui/Badges';
 import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
 import { worklogsApi } from '@/lib/api/worklogs';
+import { requiresWorkLogApproval } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { getTodayAddisIso } from '@/lib/utils/dates';
 
@@ -28,6 +31,8 @@ export function QuickWorkLogModal({
   defaultHours?: number;
 }) {
   const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
+  const requiresApproval = requiresWorkLogApproval(permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
   const todayIso = getTodayAddisIso();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -118,6 +123,7 @@ export function QuickWorkLogModal({
       queryClient.invalidateQueries({ queryKey: ['me', 'missing-logs'] });
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['me', 'tasks'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboardMe });
       pushToast({
         kind: 'success',
         title: `Logged ${created.hours ?? ''}h work`,
@@ -205,6 +211,13 @@ export function QuickWorkLogModal({
             >
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{serverError}</span>
+            </div>
+          )}
+
+          {requiresApproval && (
+            <div className="p-2.5 rounded-md border border-border bg-surface-subtle flex flex-wrap items-center gap-2 text-body-sm text-text-secondary">
+              <WorkLogApprovalBadge approvalStatus="PENDING_REVIEW" />
+              <span>Submitted intern logs require reviewer approval before counting toward approved hours.</span>
             </div>
           )}
 

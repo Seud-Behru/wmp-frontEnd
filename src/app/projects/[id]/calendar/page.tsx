@@ -16,8 +16,10 @@ import { isTaskCompletedLate, isTaskOverdue, tasksApi } from '@/lib/api/tasks';
 import {
   addDaysToIso,
   formatCalendarDate,
+  formatScheduleDateTimeAddis,
   getTodayAddisIso,
   getWeekStartMondayIso,
+  timestampToAddisDate,
 } from '@/lib/utils/dates';
 
 const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -67,7 +69,9 @@ export default function ProjectCalendarPage() {
 
   const project = projectQuery.data;
   const projectTasks = (tasksQuery.data?.items ?? []).filter((t) => !t.archivedAt);
-  const dayTasks = projectTasks.filter((t) => t.dueDate?.slice(0, 10) === selectedDay);
+  const getTaskAddisDay = (t: (typeof projectTasks)[number]) =>
+    (t.dueAt ? timestampToAddisDate(t.dueAt) : null) ?? t.dueDate?.slice(0, 10);
+  const dayTasks = projectTasks.filter((t) => getTaskAddisDay(t) === selectedDay);
 
   return (
     <AppShell breadcrumb={['Projects', project.name ?? 'Project', 'Calendar']}>
@@ -124,7 +128,7 @@ export default function ProjectCalendarPage() {
 
         <div className="grid grid-cols-2 sm:grid-cols-7">
           {calendarDates.map((dateStr) => {
-            const items = projectTasks.filter((t) => t.dueDate?.slice(0, 10) === dateStr);
+            const items = projectTasks.filter((t) => getTaskAddisDay(t) === dateStr);
             const isSel = selectedDay === dateStr;
             const isToday = todayIso === dateStr;
             return (
@@ -192,6 +196,9 @@ export default function ProjectCalendarPage() {
                   {t.title}
                 </span>
                 <div className="flex items-center gap-2">
+                  <span className="font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                    {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
+                  </span>
                   {isTaskOverdue(t) && <OverdueBadge />}
                   {isTaskCompletedLate(t) && <CompletedLateBadge />}
                   <StatusBadge

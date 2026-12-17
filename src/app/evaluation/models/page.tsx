@@ -1,21 +1,88 @@
 'use client';
 
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { ApiClientError } from '@/lib/api/client';
+import { evaluationsApi } from '@/lib/api/evaluations';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { useWmpStore } from '@/lib/store/wmpStore';
 
 export default function ScoringModelsPage() {
-  const scoringModels = useWmpStore((s) => s.scoringModels);
+  const queryClient = useQueryClient();
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+  const storeScoringModels = useWmpStore((s) => s.scoringModels);
   const saveScoringModel = useWmpStore((s) => s.saveScoringModel);
+
+  const modelsQuery = useQuery({
+    queryKey: queryKeys.evaluationModels,
+    queryFn: () => evaluationsApi.getModels(),
+  });
+
+  const scoringModels = modelsQuery.data?.items?.length ? modelsQuery.data.items : storeScoringModels;
+
   const [selectedId, setSelectedId] = useState(scoringModels[0]?.id ?? 'sm-daily');
   const active = scoringModels.find((m) => m.id === selectedId) ?? scoringModels[0];
 
-  const [capPerDay, setCapPerDay] = useState(String(active.capPerDay));
-  const [maxPerPeriod, setMaxPerPeriod] = useState(String(active.maxPerPeriod));
-  const [capPolicy, setCapPolicy] = useState<'CAP' | 'REJECT'>(active.capPolicy);
+  const [draftCapPerDay, setDraftCapPerDay] = useState<string | null>(null);
+  const [draftMaxPerPeriod, setDraftMaxPerPeriod] = useState<string | null>(null);
+  const [draftCapPolicy, setDraftCapPolicy] = useState<'CAP' | 'REJECT' | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const capPerDay = draftCapPerDay ?? String(active.capPerDay);
+  const maxPerPeriod = draftMaxPerPeriod ?? String(active.maxPerPeriod);
+  const capPolicy = draftCapPolicy ?? active.capPolicy;
+
+  const updateModelMutation = useMutation({
+    mutationFn: (input: { id: string; capPerDay: number; maxPerPeriod: number; capPolicy: 'CAP' | 'REJECT' }) =>
+      evaluationsApi.updateModel(input.id, {
+        capPerDay: input.capPerDay,
+        maxPerPeriod: input.maxPerPeriod,
+        capPolicy: input.capPolicy,
+      }),
+    onSuccess: (updated) => {
+      const storeMatch = storeScoringModels.find((m) => m.id === (updated.id ?? active.id));
+      if (storeMatch) {
+        saveScoringModel({
+          ...storeMatch,
+          ...updated,
+        });
+      }
+      setDraftCapPerDay(null);
+      setDraftMaxPerPeriod(null);
+      setDraftCapPolicy(null);
+      setSaveError(null);
+      setSaved(true);
+      queryClient.invalidateQueries({ queryKey: queryKeys.evaluationModels });
+      queryClient.invalidateQueries({ queryKey: ['evaluations'] });
+      pushToast({ kind: 'success', title: 'Scoring model updated.' });
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.title : 'Failed to update scoring model.';
+      setSaveError(msg);
+      pushToast({ kind: 'error', title: msg });
+    },
+  });
+
+  const handleSave = () => {
+    const nextCapPerDay = Number(capPerDay);
+    const nextMaxPerPeriod = Number(maxPerPeriod);
+    if (!Number.isFinite(nextCapPerDay) || nextCapPerDay <= 0 || !Number.isFinite(nextMaxPerPeriod) || nextMaxPerPeriod <= 0) {
+      setSaveError('Daily cap and max per period must be positive numbers.');
+      return;
+    }
+    setSaveError(null);
+    updateModelMutation.mutate({
+      id: active.id,
+      capPerDay: nextCapPerDay,
+      maxPerPeriod: nextMaxPerPeriod,
+      capPolicy,
+    });
+  };
 
   return (
     <AppShell breadcrumb={['Evaluation', 'Scoring Models']}>
@@ -41,10 +108,11 @@ export default function ScoringModelsPage() {
               type="button"
               onClick={() => {
                 setSelectedId(m.id);
-                setCapPerDay(String(m.capPerDay));
-                setMaxPerPeriod(String(m.maxPerPeriod));
-                setCapPolicy(m.capPolicy);
+                setDraftCapPerDay(null);
+                setDraftMaxPerPeriod(null);
+                setDraftCapPolicy(null);
                 setSaved(false);
+                setSaveError(null);
               }}
               className={`p-4 rounded-md border text-left ${
                 m.id === active.id ? 'border-primary bg-primary-tint/30' : 'border-border bg-surface hover:bg-surface-subtle'
@@ -63,18 +131,51 @@ export default function ScoringModelsPage() {
               <CheckCircle2 className="w-4 h-4" /> Scoring model updated.
             </div>
           )}
+          {saveError && (
+            <div role="alert" className="p-2.5 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-sm">
+              {saveError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className="block font-label text-label-md mb-1">Daily Cap</label>
-              <input type="number" value={capPerDay} onChange={(e) => setCapPerDay(e.target.value)} className="w-full h-9 px-3 rounded border border-border-strong font-mono text-mono-sm" />
+              <label htmlFor="model-daily-cap" className="block font-label text-label-md mb-1">Daily Cap</label>
+              <input
+                id="model-daily-cap"
+                type="number"
+                min={1}
+                value={capPerDay}
+                onChange={(e) => {
+                  setDraftCapPerDay(e.target.value);
+                  setSaved(false);
+                }}
+                className="w-full h-9 px-3 rounded border border-border-strong font-mono text-mono-sm"
+              />
             </div>
             <div>
-              <label className="block font-label text-label-md mb-1">Max Per Period</label>
-              <input type="number" value={maxPerPeriod} onChange={(e) => setMaxPerPeriod(e.target.value)} className="w-full h-9 px-3 rounded border border-border-strong font-mono text-mono-sm" />
+              <label htmlFor="model-max-period" className="block font-label text-label-md mb-1">Max Per Period</label>
+              <input
+                id="model-max-period"
+                type="number"
+                min={1}
+                value={maxPerPeriod}
+                onChange={(e) => {
+                  setDraftMaxPerPeriod(e.target.value);
+                  setSaved(false);
+                }}
+                className="w-full h-9 px-3 rounded border border-border-strong font-mono text-mono-sm"
+              />
             </div>
             <div>
-              <label className="block font-label text-label-md mb-1">Cap Policy</label>
-              <select value={capPolicy} onChange={(e) => setCapPolicy(e.target.value as 'CAP' | 'REJECT')} className="w-full h-9 px-2.5 rounded border border-border-strong text-body-sm">
+              <label htmlFor="model-cap-policy" className="block font-label text-label-md mb-1">Cap Policy</label>
+              <select
+                id="model-cap-policy"
+                value={capPolicy}
+                onChange={(e) => {
+                  setDraftCapPolicy(e.target.value as 'CAP' | 'REJECT');
+                  setSaved(false);
+                }}
+                className="w-full h-9 px-2.5 rounded border border-border-strong text-body-sm"
+              >
                 <option value="CAP">Cap at limit (LEAST)</option>
                 <option value="REJECT">Reject entries over cap</option>
               </select>
@@ -89,18 +190,11 @@ export default function ScoringModelsPage() {
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => {
-                saveScoringModel({
-                  ...active,
-                  capPerDay: Number(capPerDay) || 20,
-                  maxPerPeriod: Number(maxPerPeriod) || 100,
-                  capPolicy,
-                });
-                setSaved(true);
-              }}
-              className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md"
+              disabled={updateModelMutation.isPending}
+              onClick={handleSave}
+              className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
             >
-              Save Model
+              {updateModelMutation.isPending ? 'Saving...' : 'Save Model'}
             </button>
           </div>
         </div>

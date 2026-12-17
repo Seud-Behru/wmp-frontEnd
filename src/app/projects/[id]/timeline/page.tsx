@@ -17,7 +17,9 @@ import {
   addDaysToIso,
   diffIsoDays,
   formatCalendarDate,
+  formatScheduleDateTimeAddis,
   getTodayAddisIso,
+  timestampToAddisDate,
 } from '@/lib/utils/dates';
 
 export default function ProjectTimelinePage() {
@@ -55,8 +57,10 @@ export default function ProjectTimelinePage() {
     const today = getTodayAddisIso();
     const dates: string[] = [];
     for (const t of projectTasks) {
-      if (t.startDate) dates.push(t.startDate.slice(0, 10));
-      if (t.dueDate) dates.push(t.dueDate.slice(0, 10));
+      const sDay = (t.startAt ? timestampToAddisDate(t.startAt) : null) ?? t.startDate?.slice(0, 10);
+      const dDay = (t.dueAt ? timestampToAddisDate(t.dueAt) : null) ?? t.dueDate?.slice(0, 10);
+      if (sDay) dates.push(sDay);
+      if (dDay) dates.push(dDay);
     }
     for (const m of projectMilestones) {
       if (m.dueDate) dates.push(m.dueDate.slice(0, 10));
@@ -128,8 +132,16 @@ export default function ProjectTimelinePage() {
 
             <div className="flex flex-col gap-2.5">
               {projectTasks.map((t) => {
-                const startIso = t.startDate?.slice(0, 10) ?? t.dueDate?.slice(0, 10) ?? rangeStart;
-                const dueIso = t.dueDate?.slice(0, 10) ?? addDaysToIso(startIso, 2);
+                const startIso =
+                  (t.startAt ? timestampToAddisDate(t.startAt) : null) ??
+                  t.startDate?.slice(0, 10) ??
+                  (t.dueAt ? timestampToAddisDate(t.dueAt) : null) ??
+                  t.dueDate?.slice(0, 10) ??
+                  rangeStart;
+                const dueIso =
+                  (t.dueAt ? timestampToAddisDate(t.dueAt) : null) ??
+                  t.dueDate?.slice(0, 10) ??
+                  addDaysToIso(startIso, 2);
                 const start = dayOffset(startIso);
                 const end = Math.max(start + 1, dayOffset(dueIso));
                 const leftPct = (start / totalDays) * 100;
@@ -160,7 +172,7 @@ export default function ProjectTimelinePage() {
                       <div
                         className={`absolute top-1 bottom-1 rounded ${barColor} flex items-center px-2 text-on-primary font-label text-label-sm truncate`}
                         style={{ left: `${leftPct}%`, width: `${Math.min(100 - leftPct, widthPct)}%` }}
-                        title={`${t.key}: ${formatCalendarDate(t.startDate)} → ${formatCalendarDate(t.dueDate)}`}
+                        title={`${t.key}: ${formatScheduleDateTimeAddis(t.startAt, t.startDate)} → ${formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}`}
                       >
                         {TASK_STATUS_LABELS[t.status ?? 'TODO'] ?? t.status}
                       </div>

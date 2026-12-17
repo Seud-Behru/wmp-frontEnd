@@ -5,11 +5,13 @@ export type Department = components['schemas']['org.Department'];
 export type DepartmentsPage = components['schemas']['org.DepartmentsPage'];
 export type CreateDepartmentInput = components['schemas']['org.CreateDepartmentInput'];
 export type UpdateDepartmentInput = components['schemas']['org.UpdateDepartmentInput'];
+export type SetDepartmentHeadInput = components['schemas']['org.SetDepartmentHeadInput'];
 
 export type Team = components['schemas']['org.Team'];
 export type TeamsPage = components['schemas']['org.TeamsPage'];
 export type CreateTeamInput = components['schemas']['org.CreateTeamInput'];
 export type UpdateTeamInput = components['schemas']['org.UpdateTeamInput'];
+export type SetTeamLeadInput = components['schemas']['org.SetTeamLeadInput'];
 
 export type Group = components['schemas']['org.Group'];
 export type GroupsPage = components['schemas']['org.GroupsPage'];
@@ -46,6 +48,12 @@ export const orgApi = {
   updateDepartment(id: string, input: UpdateDepartmentInput) {
     return apiRequest<Department>(`/departments/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
   },
+  setDepartmentHead(id: string, input: SetDepartmentHeadInput) {
+    return apiRequest<Department>(`/departments/${encodeURIComponent(id)}/head`, {
+      method: 'PUT',
+      body: input,
+    });
+  },
 
   // Teams
   listTeams(params: { page?: number; pageSize?: number; q?: string; sort?: string; departmentId?: string } = {}) {
@@ -56,6 +64,12 @@ export const orgApi = {
   },
   updateTeam(id: string, input: UpdateTeamInput) {
     return apiRequest<Team>(`/teams/${encodeURIComponent(id)}`, { method: 'PATCH', body: input });
+  },
+  setTeamLead(id: string, input: SetTeamLeadInput) {
+    return apiRequest<Team>(`/teams/${encodeURIComponent(id)}/lead`, {
+      method: 'PUT',
+      body: input,
+    });
   },
 
   // Groups

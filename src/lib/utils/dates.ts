@@ -95,3 +95,100 @@ export function getWeekStartMondayIso(isoDate: string): string {
   const offset = dow === 0 ? -6 : 1 - dow;
   return addDaysToIso(isoDate, offset);
 }
+
+const ADDIS_OFFSET_MS = 3 * 3_600_000;
+
+export function formatAddisDateTimeInputs(date: Date = new Date()): { date: string; time: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: WMP_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const hourRaw = get('hour');
+  const hour = hourRaw === '24' ? '00' : hourRaw.padStart(2, '0');
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${hour}:${get('minute').padStart(2, '0')}`,
+  };
+}
+
+export function addisDateTimeToUtcIso(dateIso: string, timeHm: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || !/^\d{2}:\d{2}$/.test(timeHm)) {
+    return null;
+  }
+  const [y, m, d] = dateIso.split('-').map(Number);
+  const [hh, mm] = timeHm.split(':').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return null;
+  }
+  const utcMs = Date.UTC(y, m - 1, d, hh, mm, 0, 0) - ADDIS_OFFSET_MS;
+  const parsed = new Date(utcMs);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString();
+}
+
+export function isAddisDateTimeInPast(dateIso: string, timeHm: string, now: Date = new Date()): boolean {
+  const utcIso = addisDateTimeToUtcIso(dateIso, timeHm);
+  if (!utcIso) return true;
+  return new Date(utcIso).getTime() <= now.getTime();
+}
+
+export function getDefaultInviteExpiryAddis(daysAhead = 7, now: Date = new Date()): { date: string; time: string } {
+  const target = new Date(now.getTime() + daysAhead * 86_400_000);
+  return formatAddisDateTimeInputs(target);
+}
+
+export function getDefaultStartAddis(now: Date = new Date()): { date: string; time: string } {
+  const stepMs = 15 * 60_000;
+  const roundedMs = Math.ceil(now.getTime() / stepMs) * stepMs;
+  return formatAddisDateTimeInputs(new Date(roundedMs));
+}
+
+export function getDefaultEndOfWorkdayAddis(
+  startDateIso: string,
+  startTimeHm: string
+): { date: string; time: string } {
+  const WORKDAY_END = '17:00';
+  if (startTimeHm < WORKDAY_END) {
+    return { date: startDateIso, time: WORKDAY_END };
+  }
+  return { date: addDaysToIso(startDateIso, 1), time: WORKDAY_END };
+}
+
+export function utcIsoToAddisDateTimeInputs(
+  isoTimestamp?: string | null,
+  fallbackDate?: string | null,
+  fallbackTime = '09:00'
+): { date: string; time: string } {
+  if (isoTimestamp) {
+    const parsed = new Date(isoTimestamp);
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatAddisDateTimeInputs(parsed);
+    }
+  }
+  if (fallbackDate && /^\d{4}-\d{2}-\d{2}/.test(fallbackDate)) {
+    return { date: fallbackDate.slice(0, 10), time: fallbackTime };
+  }
+  return { date: '', time: '' };
+}
+
+export function formatScheduleDateTimeAddis(
+  isoTimestamp?: string | null,
+  fallbackDate?: string | null
+): string {
+  if (isoTimestamp) {
+    const parsed = new Date(isoTimestamp);
+    if (!Number.isNaN(parsed.getTime())) {
+      return `${formatTimestampAddis(isoTimestamp)} EAT`;
+    }
+  }
+  if (fallbackDate) {
+    return formatCalendarDate(fallbackDate);
+  }
+  return '—';
+}

@@ -10,28 +10,106 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
-import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
+import { SearchableCombobox, type ComboboxOption } from '@/components/ui/SearchableCombobox';
 import { ApiClientError } from '@/lib/api/client';
+import { orgApi } from '@/lib/api/org';
 import { penaltiesApi, type PenaltyPolicy } from '@/lib/api/penalties';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { hasAnyRole, hasPermission } from '@/lib/auth/permissions';
+import { usersApi } from '@/lib/api/users';
+import {
+  canManagePenaltyPolicies,
+  isDepartmentHeadScoped,
+  isOwnerOrAdmin,
+} from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
 
+type PolicyScopeType = 'ORG' | 'DEPARTMENT' | 'TEAM' | 'USER';
+
+interface PolicyFieldErrors {
+  name?: string;
+  amount?: string;
+  graceHours?: string;
+  maxPenalty?: string;
+  appliesToId?: string;
+}
+
+const SCOPE_LABELS: Record<PolicyScopeType, string> = {
+  ORG: 'Organization',
+  DEPARTMENT: 'Department',
+  TEAM: 'Team',
+  USER: 'Individual',
+};
+
+function normalizeScopeType(raw?: string): PolicyScopeType {
+  const upper = (raw ?? 'ORG').toUpperCase();
+  if (upper === 'DEPARTMENT' || upper === 'TEAM' || upper === 'USER') {
+    return upper;
+  }
+  return 'ORG';
+}
+
+function validatePolicyFields(values: {
+  name: string;
+  amount: string;
+  graceHours: string;
+  maxPenalty: string;
+  appliesToType: PolicyScopeType;
+  appliesToId: string;
+}): PolicyFieldErrors {
+  const errors: PolicyFieldErrors = {};
+
+  if (values.name.trim().length < 2) {
+    errors.name = 'Policy name must be at least 2 characters.';
+  }
+
+  const amt = Number(values.amount);
+  if (!values.amount.trim() || Number.isNaN(amt) || amt < 0) {
+    errors.amount = 'Penalty amount must be 0 or greater.';
+  }
+
+  const gh = Number(values.graceHours);
+  if (!values.graceHours.trim() || Number.isNaN(gh) || gh < 0 || !Number.isInteger(gh)) {
+    errors.graceHours = 'Grace hours must be a whole number (0 or greater).';
+  }
+
+  if (values.maxPenalty.trim()) {
+    const mx = Number(values.maxPenalty);
+    if (Number.isNaN(mx) || mx < 0) {
+      errors.maxPenalty = 'Maximum penalty must be 0 or greater.';
+    } else if (!Number.isNaN(amt) && mx < amt) {
+      errors.maxPenalty = 'Maximum penalty must be greater than or equal to the amount.';
+    }
+  }
+
+  if (values.appliesToType !== 'ORG' && !values.appliesToId.trim()) {
+    if (values.appliesToType === 'DEPARTMENT') {
+      errors.appliesToId = 'Select a department.';
+    } else if (values.appliesToType === 'TEAM') {
+      errors.appliesToId = 'Select a team.';
+    } else {
+      errors.appliesToId = 'Select an individual.';
+    }
+  }
+
+  return errors;
+}
+
 export default function AdminPenaltyPoliciesPage() {
   const queryClient = useQueryClient();
+  const authUser = useAuthSession((s) => s.user);
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canManagePolicies =
-    hasPermission(permissions, 'penalty_policies', 'read') ||
-    hasPermission(permissions, 'penalty_policies', 'create') ||
-    hasPermission(permissions, 'penalties', 'manage') ||
-    hasAnyRole(permissions, ['OWNER', 'ADMIN']);
+  const canManagePolicies = canManagePenaltyPolicies(permissions);
+  const isOrgScopedManager =
+    isOwnerOrAdmin(permissions) || !isDepartmentHeadScoped(permissions);
+  const isDeptHeadOnly = Boolean(permissions) && !isOrgScopedManager;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PenaltyPolicy | null>(null);
@@ -40,12 +118,39 @@ export default function AdminPenaltyPoliciesPage() {
   const [amount, setAmount] = useState('5');
   const [graceHours, setGraceHours] = useState('0');
   const [maxPenalty, setMaxPenalty] = useState('');
-  const [appliesToType, setAppliesToType] = useState('ORG');
+  const [appliesToType, setAppliesToType] = useState<PolicyScopeType>('ORG');
   const [appliesToId, setAppliesToId] = useState('');
+  const [selectedTargetName, setSelectedTargetName] = useState('');
   const [active, setActive] = useState(false);
 
+  const [userSearch, setUserSearch] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
+  const [useServerUserSearch, setUseServerUserSearch] = useState(false);
+
+  const [touched, setTouched] = useState<Record<keyof PolicyFieldErrors, boolean>>({
+    name: false,
+    amount: false,
+    graceHours: false,
+    maxPenalty: false,
+    appliesToId: false,
+  });
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [serverFieldErrors, setServerFieldErrors] = useState<PolicyFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
+
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const graceInputRef = useRef<HTMLInputElement | null>(null);
+  const maxInputRef = useRef<HTMLInputElement | null>(null);
+  const targetComboboxRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedUserSearch(userSearch.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [userSearch]);
 
   const policiesQuery = useQuery({
     queryKey: queryKeys.penaltyPolicies({ page: 1, pageSize: 50 }),
@@ -54,6 +159,256 @@ export default function AdminPenaltyPoliciesPage() {
     retry: false,
   });
 
+  const needsDepartments =
+    modalOpen &&
+    (appliesToType === 'DEPARTMENT' ||
+      appliesToType === 'TEAM' ||
+      (isDeptHeadOnly && appliesToType === 'USER'));
+
+  const departmentsQuery = useQuery({
+    queryKey: queryKeys.departments({ page: 1, pageSize: 100 }),
+    queryFn: () => orgApi.listDepartments({ page: 1, pageSize: 100 }),
+    enabled: canManagePolicies && needsDepartments,
+    retry: false,
+  });
+
+  const managedDeptIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const r of permissions?.roles ?? []) {
+      const scope = (r.scopeType ?? '').trim().toUpperCase();
+      if ((scope === 'DEPARTMENT' || scope === 'DEPT') && r.scopeId) {
+        ids.add(r.scopeId);
+      }
+    }
+    for (const dept of departmentsQuery.data?.items ?? []) {
+      if (dept.id && authUser?.id && dept.headId === authUser.id) {
+        ids.add(dept.id);
+      }
+    }
+    return Array.from(ids);
+  }, [permissions, departmentsQuery.data, authUser?.id]);
+
+  const managedDeptIdSet = useMemo(() => new Set(managedDeptIds), [managedDeptIds]);
+
+  const activeDepartments = useMemo(() => {
+    const all = (departmentsQuery.data?.items ?? []).filter((d) => !d.archivedAt);
+    if (!isDeptHeadOnly) return all;
+    return all.filter((d) => d.id && managedDeptIdSet.has(d.id));
+  }, [departmentsQuery.data, isDeptHeadOnly, managedDeptIdSet]);
+
+  const deptNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of departmentsQuery.data?.items ?? []) {
+      if (d.id && d.name) map.set(d.id, d.name);
+    }
+    return map;
+  }, [departmentsQuery.data]);
+
+  const singleManagedDeptId =
+    isDeptHeadOnly && managedDeptIds.length === 1 ? managedDeptIds[0] : undefined;
+
+  const teamsQuery = useQuery({
+    queryKey: queryKeys.teams({
+      departmentId: singleManagedDeptId ?? '',
+      page: 1,
+      pageSize: 100,
+    }),
+    queryFn: () =>
+      orgApi.listTeams({
+        departmentId: singleManagedDeptId,
+        page: 1,
+        pageSize: 100,
+      }),
+    enabled: canManagePolicies && modalOpen && appliesToType === 'TEAM',
+    retry: false,
+  });
+
+  const activeTeams = useMemo(() => {
+    const all = (teamsQuery.data?.items ?? []).filter((t) => !t.archivedAt);
+    if (!isDeptHeadOnly) return all;
+    return all.filter((t) => t.departmentId && managedDeptIdSet.has(t.departmentId));
+  }, [teamsQuery.data, isDeptHeadOnly, managedDeptIdSet]);
+
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users({
+      status: 'ACTIVE',
+      q: useServerUserSearch ? debouncedUserSearch : '',
+      page: 1,
+      pageSize: 50,
+    }),
+    queryFn: () =>
+      usersApi.list({
+        status: 'ACTIVE',
+        q: useServerUserSearch && debouncedUserSearch ? debouncedUserSearch : undefined,
+        page: 1,
+        pageSize: 50,
+      }),
+    enabled: canManagePolicies && modalOpen && appliesToType === 'USER' && !isDeptHeadOnly,
+    retry: false,
+  });
+
+  useEffect(() => {
+    const total = usersQuery.data?.total ?? 0;
+    const count = usersQuery.data?.items?.length ?? 0;
+    if (total > count || total > 50) {
+      setUseServerUserSearch(true);
+    }
+  }, [usersQuery.data]);
+
+  const deptMembersQuery = useQuery({
+    queryKey: ['departments', 'members', ...managedDeptIds],
+    queryFn: async () => {
+      const pages = await Promise.all(
+        managedDeptIds.map((id) => orgApi.listUnitMembers('departments', id))
+      );
+      const seen = new Map<string, ComboboxOption>();
+      for (const page of pages) {
+        for (const member of page.items ?? []) {
+          const uid = member.userId;
+          if (!uid || seen.has(uid)) continue;
+          if (member.status && member.status.toUpperCase() !== 'ACTIVE') continue;
+          seen.set(uid, {
+            id: uid,
+            label: member.fullName || member.email || 'Active member',
+            secondaryText: member.email,
+            metaText: member.jobTitle || undefined,
+          });
+        }
+      }
+      return Array.from(seen.values());
+    },
+    enabled:
+      canManagePolicies &&
+      modalOpen &&
+      appliesToType === 'USER' &&
+      isDeptHeadOnly &&
+      managedDeptIds.length > 0,
+    retry: false,
+  });
+
+  const targetOptions = useMemo<ComboboxOption[]>(() => {
+    if (appliesToType === 'DEPARTMENT') {
+      return activeDepartments
+        .filter((d) => Boolean(d.id))
+        .map((d) => ({
+          id: d.id!,
+          label: d.name || 'Unnamed department',
+          secondaryText: d.headName ? `Head: ${d.headName}` : undefined,
+        }));
+    }
+    if (appliesToType === 'TEAM') {
+      return activeTeams
+        .filter((t) => Boolean(t.id))
+        .map((t) => ({
+          id: t.id!,
+          label: t.name || 'Unnamed team',
+          secondaryText: t.departmentId ? deptNameById.get(t.departmentId) : undefined,
+        }));
+    }
+    if (appliesToType === 'USER') {
+      if (isDeptHeadOnly) {
+        return deptMembersQuery.data ?? [];
+      }
+      return (usersQuery.data?.items ?? [])
+        .filter((u) => Boolean(u.id) && (!u.status || u.status.toUpperCase() === 'ACTIVE'))
+        .map((u) => {
+          const roleVal = (u as { role?: string }).role;
+          return {
+            id: u.id!,
+            label: u.fullName || u.email || 'Active user',
+            secondaryText: u.email,
+            metaText: roleVal || u.jobTitle || undefined,
+          };
+        });
+    }
+    return [];
+  }, [
+    appliesToType,
+    activeDepartments,
+    activeTeams,
+    deptNameById,
+    isDeptHeadOnly,
+    deptMembersQuery.data,
+    usersQuery.data,
+  ]);
+
+  const targetPickerMeta = useMemo(() => {
+    if (appliesToType === 'DEPARTMENT') {
+      return {
+        label: 'Department',
+        placeholder: 'Search departments...',
+        loading: departmentsQuery.isLoading,
+        loadingMessage: 'Loading departments...',
+        error: departmentsQuery.isError
+          ? departmentsQuery.error instanceof ApiClientError
+            ? departmentsQuery.error.title
+            : 'Could not load departments.'
+          : null,
+        onRetry: () => {
+          void departmentsQuery.refetch();
+        },
+        emptyMessage: 'No departments yet',
+      };
+    }
+    if (appliesToType === 'TEAM') {
+      return {
+        label: 'Team',
+        placeholder: 'Search teams...',
+        loading: teamsQuery.isLoading,
+        loadingMessage: 'Loading teams...',
+        error: teamsQuery.isError
+          ? teamsQuery.error instanceof ApiClientError
+            ? teamsQuery.error.title
+            : 'Could not load teams.'
+          : null,
+        onRetry: () => {
+          void teamsQuery.refetch();
+        },
+        emptyMessage: 'No teams yet',
+      };
+    }
+    const loading = isDeptHeadOnly ? deptMembersQuery.isLoading : usersQuery.isLoading;
+    const isErr = isDeptHeadOnly ? deptMembersQuery.isError : usersQuery.isError;
+    const errObj = isDeptHeadOnly ? deptMembersQuery.error : usersQuery.error;
+    return {
+      label: 'Individual',
+      placeholder: 'Search active users by name or email...',
+      loading,
+      loadingMessage: 'Loading active users...',
+      error: isErr
+        ? errObj instanceof ApiClientError
+          ? errObj.title
+          : 'Could not load active users.'
+        : null,
+      onRetry: () => {
+        if (isDeptHeadOnly) void deptMembersQuery.refetch();
+        else void usersQuery.refetch();
+      },
+      emptyMessage: 'No active users found',
+    };
+  }, [
+    appliesToType,
+    departmentsQuery,
+    teamsQuery,
+    isDeptHeadOnly,
+    deptMembersQuery,
+    usersQuery,
+  ]);
+
+  const resetValidationState = () => {
+    setTouched({
+      name: false,
+      amount: false,
+      graceHours: false,
+      maxPenalty: false,
+      appliesToId: false,
+    });
+    setSubmitAttempted(false);
+    setServerFieldErrors({});
+    setFormError(null);
+    setConflictNotice(null);
+  };
+
   const openCreateModal = () => {
     setEditing(null);
     setName('');
@@ -61,27 +416,87 @@ export default function AdminPenaltyPoliciesPage() {
     setAmount('5');
     setGraceHours('0');
     setMaxPenalty('');
-    setAppliesToType('ORG');
+    setAppliesToType(isDeptHeadOnly ? 'DEPARTMENT' : 'ORG');
     setAppliesToId('');
+    setSelectedTargetName('');
     setActive(false);
-    setFormError(null);
-    setConflictNotice(null);
+    setUserSearch('');
+    setDebouncedUserSearch('');
+    setUseServerUserSearch(false);
+    resetValidationState();
     setModalOpen(true);
   };
 
   const openEditModal = (policy: PenaltyPolicy) => {
+    const scope = normalizeScopeType(policy.appliesToType);
+    const targetId = scope === 'ORG' ? '' : policy.appliesToId ?? policy.targetUserId ?? '';
     setEditing(policy);
     setName(policy.name ?? '');
     setMode(policy.mode ?? 'FLAT');
     setAmount(policy.amount !== undefined ? String(policy.amount) : '0');
     setGraceHours(policy.graceHours !== undefined ? String(policy.graceHours) : '0');
     setMaxPenalty(policy.maxPenalty !== undefined ? String(policy.maxPenalty) : '');
-    setAppliesToType(policy.appliesToType ?? 'ORG');
-    setAppliesToId(policy.appliesToId ?? '');
+    setAppliesToType(scope);
+    setAppliesToId(targetId);
+    setSelectedTargetName(scope === 'ORG' ? '' : policy.targetName ?? '');
     setActive(Boolean(policy.active));
-    setFormError(null);
-    setConflictNotice(null);
+    setUserSearch('');
+    setDebouncedUserSearch('');
+    setUseServerUserSearch(false);
+    resetValidationState();
     setModalOpen(true);
+  };
+
+  const handleScopeChange = (nextScope: PolicyScopeType) => {
+    setAppliesToType(nextScope);
+    setAppliesToId('');
+    setSelectedTargetName('');
+    setUserSearch('');
+    setDebouncedUserSearch('');
+    setTouched((prev) => ({ ...prev, appliesToId: false }));
+    setServerFieldErrors((prev) => ({ ...prev, appliesToId: undefined }));
+    setFormError(null);
+  };
+
+  const clientValidationErrors = useMemo(
+    () =>
+      validatePolicyFields({
+        name,
+        amount,
+        graceHours,
+        maxPenalty,
+        appliesToType,
+        appliesToId,
+      }),
+    [name, amount, graceHours, maxPenalty, appliesToType, appliesToId]
+  );
+
+  const isFormValid = Object.keys(clientValidationErrors).length === 0;
+
+  const visibleFieldErrors: PolicyFieldErrors = {
+    name:
+      serverFieldErrors.name ??
+      (touched.name || submitAttempted ? clientValidationErrors.name : undefined),
+    amount:
+      serverFieldErrors.amount ??
+      (touched.amount || submitAttempted ? clientValidationErrors.amount : undefined),
+    graceHours:
+      serverFieldErrors.graceHours ??
+      (touched.graceHours || submitAttempted ? clientValidationErrors.graceHours : undefined),
+    maxPenalty:
+      serverFieldErrors.maxPenalty ??
+      (touched.maxPenalty || submitAttempted ? clientValidationErrors.maxPenalty : undefined),
+    appliesToId:
+      serverFieldErrors.appliesToId ??
+      (touched.appliesToId || submitAttempted ? clientValidationErrors.appliesToId : undefined),
+  };
+
+  const focusField = (field?: keyof PolicyFieldErrors) => {
+    if (field === 'name') nameInputRef.current?.focus();
+    else if (field === 'amount') amountInputRef.current?.focus();
+    else if (field === 'graceHours') graceInputRef.current?.focus();
+    else if (field === 'maxPenalty') maxInputRef.current?.focus();
+    else if (field === 'appliesToId') targetComboboxRef.current?.focus();
   };
 
   const saveMutation = useMutation({
@@ -89,6 +504,8 @@ export default function AdminPenaltyPoliciesPage() {
       const parsedAmount = Number(amount);
       const parsedGrace = Math.trunc(Number(graceHours));
       const parsedMax = maxPenalty.trim() ? Number(maxPenalty) : undefined;
+      const targetId = appliesToType === 'ORG' ? undefined : appliesToId.trim() || undefined;
+      const targetUserId = appliesToType === 'USER' ? targetId : undefined;
 
       if (editing?.id) {
         return penaltiesApi.updatePolicy(editing.id, {
@@ -98,7 +515,8 @@ export default function AdminPenaltyPoliciesPage() {
           graceHours: parsedGrace,
           maxPenalty: parsedMax,
           appliesToType,
-          appliesToId: appliesToType === 'ORG' ? undefined : appliesToId.trim() || undefined,
+          appliesToId: targetId,
+          targetUserId,
           active,
           version: editing.version,
         });
@@ -110,85 +528,92 @@ export default function AdminPenaltyPoliciesPage() {
         graceHours: parsedGrace,
         maxPenalty: parsedMax,
         appliesToType,
-        appliesToId: appliesToType === 'ORG' ? undefined : appliesToId.trim() || undefined,
+        appliesToId: targetId,
+        targetUserId,
         active,
       });
     },
     onSuccess: () => {
       setModalOpen(false);
       setEditing(null);
-      setFormError(null);
-      setConflictNotice(null);
+      resetValidationState();
       queryClient.invalidateQueries({ queryKey: ['penalty-policies'] });
       pushToast({ kind: 'success', title: 'Penalty policy saved' });
     },
     onError: (err) => {
       if (err instanceof ApiClientError && err.status === 409) {
         setConflictNotice(err.title || 'This was changed by someone else. Reload?');
-      } else {
-        setFormError(err instanceof ApiClientError ? err.title : 'Could not save penalty policy.');
+        return;
       }
+      if (err instanceof ApiClientError) {
+        const mapped: PolicyFieldErrors = {};
+        if (err.fieldErrors) {
+          if (err.fieldErrors.name) mapped.name = err.fieldErrors.name;
+          if (err.fieldErrors.amount) mapped.amount = err.fieldErrors.amount;
+          if (err.fieldErrors.graceHours) mapped.graceHours = err.fieldErrors.graceHours;
+          if (err.fieldErrors.maxPenalty) mapped.maxPenalty = err.fieldErrors.maxPenalty;
+          const targetMsg =
+            err.fieldErrors.appliesToId ??
+            err.fieldErrors.targetUserId ??
+            err.fieldErrors.targetId;
+          if (targetMsg) mapped.appliesToId = targetMsg;
+        }
+        setServerFieldErrors(mapped);
+        setFormError(err.title || 'Could not save penalty policy.');
+        const firstServerField = (['name', 'amount', 'graceHours', 'maxPenalty', 'appliesToId'] as const).find(
+          (k) => Boolean(mapped[k])
+        );
+        if (firstServerField) {
+          focusField(firstServerField);
+        }
+        return;
+      }
+      setFormError('Could not save penalty policy.');
     },
   });
+
+  const policies = policiesQuery.data?.items ?? [];
+
+  const availableScopes: PolicyScopeType[] = useMemo(() => {
+    if (!isDeptHeadOnly) {
+      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER'];
+    }
+    if (editing && normalizeScopeType(editing.appliesToType) === 'ORG') {
+      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER'];
+    }
+    return ['DEPARTMENT', 'TEAM', 'USER'];
+  }, [isDeptHeadOnly, editing]);
 
   if (permissions && !canManagePolicies) {
     return (
       <AppShell breadcrumb={['Administration', 'Penalty Policies']}>
-        <EmptyState
+        <ForbiddenState
           title="Administrator permission required"
           description="Only organization administrators can manage late-submission penalty policies."
-          action={
-            <Link
-              href="/my-penalties"
-              className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center"
-            >
-              View My Penalties
-            </Link>
-          }
+          backHref="/my-penalties"
+          backLabel="View My Penalties"
         />
       </AppShell>
     );
   }
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setSubmitAttempted(true);
     setFormError(null);
     setConflictNotice(null);
 
-    if (name.trim().length < 2) {
-      setFormError('Policy name must be at least 2 characters.');
+    const firstInvalid = (['name', 'amount', 'graceHours', 'maxPenalty', 'appliesToId'] as const).find(
+      (k) => Boolean(clientValidationErrors[k])
+    );
+    if (firstInvalid) {
+      focusField(firstInvalid);
       return;
     }
-    const amt = Number(amount);
-    if (Number.isNaN(amt) || amt < 0) {
-      setFormError('Penalty amount must be 0 or greater.');
-      return;
-    }
-    const gh = Number(graceHours);
-    if (Number.isNaN(gh) || gh < 0 || !Number.isInteger(gh)) {
-      setFormError('Grace hours must be a whole number (0 or greater).');
-      return;
-    }
-    if (maxPenalty.trim()) {
-      const mx = Number(maxPenalty);
-      if (Number.isNaN(mx) || mx < 0) {
-        setFormError('Maximum penalty must be 0 or greater.');
-        return;
-      }
-      if (mx < amt) {
-        setFormError('Maximum penalty should be greater than or equal to the base amount.');
-        return;
-      }
-    }
-    if (appliesToType !== 'ORG' && !appliesToId.trim()) {
-      setFormError(`Enter the target ${appliesToType.toLowerCase()} ID when scope is not ORG.`);
-      return;
-    }
+
     if (saveMutation.isPending) return;
     saveMutation.mutate();
   };
-
-  const policies = policiesQuery.data?.items ?? [];
 
   return (
     <AppShell breadcrumb={['Administration', 'Penalty Policies']}>
@@ -202,7 +627,7 @@ export default function AdminPenaltyPoliciesPage() {
         <button
           type="button"
           onClick={openCreateModal}
-          className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md inline-flex items-center gap-1.5"
+          className="h-9 px-4 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md inline-flex items-center gap-1.5 focus:outline-none focus:ring-2 focus:ring-primary/40"
         >
           <Plus className="w-4 h-4" /> New Policy
         </button>
@@ -261,48 +686,58 @@ export default function AdminPenaltyPoliciesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-body-sm">
-              {policies.map((pol) => (
-                <tr key={pol.id} className="hover:bg-surface-subtle/50">
-                  <td className="px-4 py-3">
-                    <div className="font-title text-title-sm text-on-surface">{pol.name}</div>
-                    <div className="font-mono text-label-sm text-text-muted">
-                      v{pol.version ?? 1} · {formatTimestampAddis(pol.updatedAt ?? pol.createdAt)}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3 font-mono text-mono-sm">{pol.mode}</td>
-                  <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">
-                    {pol.amount ?? 0}
-                    {pol.maxPenalty !== undefined ? ` (max ${pol.maxPenalty})` : ''}
-                  </td>
-                  <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">{pol.graceHours ?? 0}h</td>
-                  <td className="px-3 py-3 font-label text-label-sm text-text-secondary">
-                    {pol.appliesToType || 'ORG'}
-                    {pol.isDefault ? ' (Default)' : ''}
-                  </td>
-                  <td className="px-3 py-3">
-                    {pol.active ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-tint text-on-success-tint font-label text-label-sm">
-                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        Active
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-subtle text-text-secondary font-label text-label-sm">
-                        <Circle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        Inactive
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEditModal(pol)}
-                      className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Edit
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {policies.map((pol) => {
+                const scopeCode = normalizeScopeType(pol.appliesToType);
+                const targetName = pol.targetName?.trim();
+                const scopeDisplay =
+                  scopeCode === 'ORG'
+                    ? `ORG${pol.isDefault ? ' (Default)' : ''}`
+                    : targetName
+                    ? `${scopeCode} · ${targetName}`
+                    : scopeCode;
+
+                return (
+                  <tr key={pol.id} className="hover:bg-surface-subtle/50">
+                    <td className="px-4 py-3">
+                      <div className="font-title text-title-sm text-on-surface">{pol.name}</div>
+                      <div className="font-mono text-label-sm text-text-muted">
+                        v{pol.version ?? 1} · {formatTimestampAddis(pol.updatedAt ?? pol.createdAt)}
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 font-mono text-mono-sm">{pol.mode}</td>
+                    <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">
+                      {pol.amount ?? 0}
+                      {pol.maxPenalty !== undefined ? ` (max ${pol.maxPenalty})` : ''}
+                    </td>
+                    <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">{pol.graceHours ?? 0}h</td>
+                    <td className="px-3 py-3 font-label text-label-sm text-text-secondary">
+                      {scopeDisplay}
+                    </td>
+                    <td className="px-3 py-3">
+                      {pol.active ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-tint text-on-success-tint font-label text-label-sm">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          Active
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-subtle text-text-secondary font-label text-label-sm">
+                          <Circle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                          Inactive
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(pol)}
+                        className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Edit
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -314,12 +749,14 @@ export default function AdminPenaltyPoliciesPage() {
           className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="pol-modal-title"
         >
           <form
+            noValidate
             onSubmit={handleSave}
-            className="w-full max-w-lg bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3"
+            className="w-full max-w-lg bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3 max-h-[90vh] overflow-y-auto"
           >
-            <h2 className="font-headline text-headline-md text-on-surface">
+            <h2 id="pol-modal-title" className="font-headline text-headline-md text-on-surface">
               {editing ? `Edit Policy (v${editing.version ?? 1})` : 'Create Penalty Policy'}
             </h2>
 
@@ -354,16 +791,32 @@ export default function AdminPenaltyPoliciesPage() {
 
             <div>
               <label htmlFor="pol-name" className="block font-label text-label-sm mb-1">
-                Policy Name
+                Policy Name <span className="text-danger">*</span>
               </label>
               <input
+                ref={nameInputRef}
                 id="pol-name"
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                aria-invalid={Boolean(visibleFieldErrors.name)}
+                aria-describedby={visibleFieldErrors.name ? 'pol-name-error' : undefined}
+                onBlur={() => setTouched((p) => ({ ...p, name: true }))}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setServerFieldErrors((p) => ({ ...p, name: undefined }));
+                }}
                 placeholder="e.g., Standard Daily Late Policy"
-                className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+                className={`w-full h-9 px-3 rounded border bg-surface text-body-sm focus:outline-none focus:ring-2 ${
+                  visibleFieldErrors.name
+                    ? 'border-danger focus:border-danger focus:ring-danger/30'
+                    : 'border-border-strong focus:border-primary focus:ring-primary/30'
+                }`}
               />
+              {visibleFieldErrors.name && (
+                <p id="pol-name-error" className="mt-1 text-label-sm text-danger">
+                  {visibleFieldErrors.name}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -375,7 +828,7 @@ export default function AdminPenaltyPoliciesPage() {
                   id="pol-mode"
                   value={mode}
                   onChange={(e) => setMode(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 >
                   <option value="FLAT">FLAT</option>
                   <option value="PER_DAY">PER_DAY</option>
@@ -385,50 +838,98 @@ export default function AdminPenaltyPoliciesPage() {
               </div>
               <div>
                 <label htmlFor="pol-amount" className="block font-label text-label-sm mb-1">
-                  Amount
+                  Amount <span className="text-danger">*</span>
                 </label>
                 <input
+                  ref={amountInputRef}
                   id="pol-amount"
                   type="number"
                   step="0.5"
                   min="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm"
+                  aria-invalid={Boolean(visibleFieldErrors.amount)}
+                  aria-describedby={visibleFieldErrors.amount ? 'pol-amount-error' : undefined}
+                  onBlur={() => setTouched((p) => ({ ...p, amount: true }))}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    setServerFieldErrors((p) => ({ ...p, amount: undefined }));
+                  }}
+                  className={`w-full h-9 px-2.5 rounded border bg-surface font-mono text-mono-sm focus:outline-none focus:ring-2 ${
+                    visibleFieldErrors.amount
+                      ? 'border-danger focus:border-danger focus:ring-danger/30'
+                      : 'border-border-strong focus:border-primary focus:ring-primary/30'
+                  }`}
                 />
+                {visibleFieldErrors.amount && (
+                  <p id="pol-amount-error" className="mt-1 text-label-sm text-danger">
+                    {visibleFieldErrors.amount}
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="pol-grace" className="block font-label text-label-sm mb-1">
-                  Grace Hours
+                  Grace Hours <span className="text-danger">*</span>
                 </label>
                 <input
+                  ref={graceInputRef}
                   id="pol-grace"
                   type="number"
                   step="1"
                   min="0"
                   value={graceHours}
-                  onChange={(e) => setGraceHours(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm"
+                  aria-invalid={Boolean(visibleFieldErrors.graceHours)}
+                  aria-describedby={visibleFieldErrors.graceHours ? 'pol-grace-error' : undefined}
+                  onBlur={() => setTouched((p) => ({ ...p, graceHours: true }))}
+                  onChange={(e) => {
+                    setGraceHours(e.target.value);
+                    setServerFieldErrors((p) => ({ ...p, graceHours: undefined }));
+                  }}
+                  className={`w-full h-9 px-2.5 rounded border bg-surface font-mono text-mono-sm focus:outline-none focus:ring-2 ${
+                    visibleFieldErrors.graceHours
+                      ? 'border-danger focus:border-danger focus:ring-danger/30'
+                      : 'border-border-strong focus:border-primary focus:ring-primary/30'
+                  }`}
                 />
+                {visibleFieldErrors.graceHours && (
+                  <p id="pol-grace-error" className="mt-1 text-label-sm text-danger">
+                    {visibleFieldErrors.graceHours}
+                  </p>
+                )}
               </div>
               <div>
                 <label htmlFor="pol-max" className="block font-label text-label-sm mb-1">
                   Max Penalty (optional)
                 </label>
                 <input
+                  ref={maxInputRef}
                   id="pol-max"
                   type="number"
                   step="0.5"
                   min="0"
                   value={maxPenalty}
-                  onChange={(e) => setMaxPenalty(e.target.value)}
+                  aria-invalid={Boolean(visibleFieldErrors.maxPenalty)}
+                  aria-describedby={visibleFieldErrors.maxPenalty ? 'pol-max-error' : undefined}
+                  onBlur={() => setTouched((p) => ({ ...p, maxPenalty: true }))}
+                  onChange={(e) => {
+                    setMaxPenalty(e.target.value);
+                    setServerFieldErrors((p) => ({ ...p, maxPenalty: undefined }));
+                  }}
                   placeholder="No cap"
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface font-mono text-mono-sm"
+                  className={`w-full h-9 px-2.5 rounded border bg-surface font-mono text-mono-sm focus:outline-none focus:ring-2 ${
+                    visibleFieldErrors.maxPenalty
+                      ? 'border-danger focus:border-danger focus:ring-danger/30'
+                      : 'border-border-strong focus:border-primary focus:ring-primary/30'
+                  }`}
                 />
+                {visibleFieldErrors.maxPenalty && (
+                  <p id="pol-max-error" className="mt-1 text-label-sm text-danger">
+                    {visibleFieldErrors.maxPenalty}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
               <div>
                 <label htmlFor="pol-scope" className="block font-label text-label-sm mb-1">
                   Applies To
@@ -436,29 +937,46 @@ export default function AdminPenaltyPoliciesPage() {
                 <select
                   id="pol-scope"
                   value={appliesToType}
-                  onChange={(e) => setAppliesToType(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                  onChange={(e) => handleScopeChange(normalizeScopeType(e.target.value))}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
                 >
-                  <option value="ORG">Organization (ORG)</option>
-                  <option value="PROJECT">Project</option>
-                  <option value="TEAM">Team</option>
-                  <option value="PROGRAM">Program</option>
+                  {availableScopes.map((scopeCode) => (
+                    <option key={scopeCode} value={scopeCode}>
+                      {SCOPE_LABELS[scopeCode]}
+                    </option>
+                  ))}
                 </select>
               </div>
+
               {appliesToType !== 'ORG' && (
-                <div>
-                  <label htmlFor="pol-target-id" className="block font-label text-label-sm mb-1">
-                    Target {appliesToType} UUID
-                  </label>
-                  <input
-                    id="pol-target-id"
-                    type="text"
-                    value={appliesToId}
-                    onChange={(e) => setAppliesToId(e.target.value)}
-                    placeholder="UUID"
-                    className="w-full h-9 px-3 rounded border border-border-strong bg-surface font-mono text-mono-sm"
-                  />
-                </div>
+                <SearchableCombobox
+                  id="pol-target-combobox"
+                  inputRef={targetComboboxRef}
+                  label={targetPickerMeta.label}
+                  required
+                  placeholder={targetPickerMeta.placeholder}
+                  options={targetOptions}
+                  value={appliesToId}
+                  selectedLabel={selectedTargetName}
+                  loading={targetPickerMeta.loading}
+                  loadingMessage={targetPickerMeta.loadingMessage}
+                  error={targetPickerMeta.error}
+                  onRetry={targetPickerMeta.onRetry}
+                  emptyMessage={targetPickerMeta.emptyMessage}
+                  validationError={visibleFieldErrors.appliesToId}
+                  searchValue={appliesToType === 'USER' && useServerUserSearch ? userSearch : undefined}
+                  onSearchChange={
+                    appliesToType === 'USER' && useServerUserSearch ? setUserSearch : undefined
+                  }
+                  filterLocally={!(appliesToType === 'USER' && useServerUserSearch)}
+                  onBlur={() => setTouched((p) => ({ ...p, appliesToId: true }))}
+                  onChange={(nextId, opt) => {
+                    setAppliesToId(nextId);
+                    setSelectedTargetName(opt?.label ?? '');
+                    setTouched((p) => ({ ...p, appliesToId: true }));
+                    setServerFieldErrors((p) => ({ ...p, appliesToId: undefined }));
+                  }}
+                />
               )}
             </div>
 
@@ -468,7 +986,7 @@ export default function AdminPenaltyPoliciesPage() {
                   type="checkbox"
                   checked={active}
                   onChange={(e) => setActive(e.target.checked)}
-                  className="w-4 h-4 rounded-sm text-primary"
+                  className="w-4 h-4 rounded-sm text-primary focus:ring-2 focus:ring-primary/40"
                 />
                 <span>Active policy</span>
               </label>
@@ -483,14 +1001,14 @@ export default function AdminPenaltyPoliciesPage() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="h-9 px-3 rounded border border-border-strong bg-surface font-label text-label-md"
+                className="h-9 px-3 rounded border border-border-strong bg-surface font-label text-label-md focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={saveMutation.isPending}
-                className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md disabled:opacity-50"
+                disabled={!isFormValid || saveMutation.isPending}
+                className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-primary/40"
               >
                 {saveMutation.isPending ? 'Saving...' : 'Save policy'}
               </button>

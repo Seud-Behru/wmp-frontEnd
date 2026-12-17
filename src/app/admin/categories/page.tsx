@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Edit3, FolderTree, Plus, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import { ApiClientError } from '@/lib/api/client';
 import { projectsApi, type ProjectCategory } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { hasAnyRole, hasPermission } from '@/lib/auth/permissions';
+import { canManageCategories } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
@@ -18,12 +19,7 @@ export default function AdminProjectCategoriesPage() {
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canManage =
-    hasPermission(permissions, 'projects', 'create') ||
-    hasPermission(permissions, 'projects', 'update') ||
-    hasPermission(permissions, 'project_categories', 'create') ||
-    hasPermission(permissions, 'project_categories', 'update') ||
-    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER']);
+  const canManage = canManageCategories(permissions);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectCategory | null>(null);
@@ -83,10 +79,7 @@ export default function AdminProjectCategoriesPage() {
   if (permissions && !canManage) {
     return (
       <AppShell breadcrumb={['Administration', 'Project Categories']}>
-        <EmptyState
-          title="Permission required"
-          description="Only administrators and managers can manage project categories."
-        />
+        <ForbiddenState />
       </AppShell>
     );
   }

@@ -9,6 +9,7 @@ export interface AuthUserSummary {
   fullName: string;
   status: string;
   emailVerifiedAt?: string;
+  mustChangePassword?: boolean;
 }
 
 export interface RoleAssignmentSummary {
@@ -28,6 +29,7 @@ export interface PermissionRule {
 export interface EffectivePermissionsState {
   userId?: string;
   orgId?: string;
+  role?: string;
   roles: RoleAssignmentSummary[];
   permissions: PermissionRule[];
 }
@@ -37,11 +39,13 @@ interface AuthSessionState {
   accessToken: string | null;
   user: AuthUserSummary | null;
   permissions: EffectivePermissionsState | null;
+  mustChangePassword: boolean;
   bootstrapped: boolean;
   sessionExpiredNotice: boolean;
 
   setSession: (accessToken: string, user: AuthUserSummary | null) => void;
   setPermissions: (permissions: EffectivePermissionsState | null) => void;
+  setMustChangePassword: (required: boolean) => void;
   setBootstrapped: (done: boolean) => void;
   clearSession: (expired?: boolean) => void;
   clearExpiredNotice: () => void;
@@ -51,6 +55,7 @@ export const useAuthSession = create<AuthSessionState>((set) => ({
   accessToken: null,
   user: null,
   permissions: null,
+  mustChangePassword: false,
   bootstrapped: false,
   sessionExpiredNotice: false,
 
@@ -58,11 +63,18 @@ export const useAuthSession = create<AuthSessionState>((set) => ({
     set({
       accessToken,
       user,
+      mustChangePassword: Boolean(user?.mustChangePassword),
       bootstrapped: true,
       sessionExpiredNotice: false,
     }),
 
   setPermissions: (permissions) => set({ permissions }),
+
+  setMustChangePassword: (required) =>
+    set((state) => ({
+      mustChangePassword: required,
+      user: state.user ? { ...state.user, mustChangePassword: required } : null,
+    })),
 
   setBootstrapped: (bootstrapped) => set({ bootstrapped }),
 
@@ -71,6 +83,7 @@ export const useAuthSession = create<AuthSessionState>((set) => ({
       accessToken: null,
       user: null,
       permissions: null,
+      mustChangePassword: false,
       bootstrapped: true,
       sessionExpiredNotice: expired,
     }),

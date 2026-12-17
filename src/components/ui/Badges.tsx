@@ -12,6 +12,7 @@ import {
   Eye,
   Flame,
   Minus,
+  XCircle,
 } from 'lucide-react';
 import type { ProjectHealth } from '@/lib/types/wmp';
 
@@ -197,6 +198,70 @@ export function PenaltyStatusBadge({ status }: { status?: string }) {
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-tint text-on-warning-tint font-label text-label-sm whitespace-nowrap">
       <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
       Proposed
+    </span>
+  );
+}
+
+export function WorkLogApprovalBadge({ approvalStatus }: { approvalStatus?: string }) {
+  const s = (approvalStatus ?? 'APPROVED').toUpperCase();
+  if (s === 'PENDING_REVIEW') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-tint text-on-warning-tint font-label text-label-sm whitespace-nowrap">
+        <Clock className="w-3 h-3 shrink-0" aria-hidden="true" />
+        Pending review
+      </span>
+    );
+  }
+  if (s === 'REJECTED') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-danger-tint text-on-danger-tint font-label text-label-sm whitespace-nowrap">
+        <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+        Rejected
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-tint text-on-success-tint font-label text-label-sm whitespace-nowrap">
+      <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+      Approved
+    </span>
+  );
+}
+
+const ROLE_BADGE_LABELS: Record<string, string> = {
+  OWNER: 'Owner',
+  ADMIN: 'Admin',
+  MANAGER: 'Manager',
+  DEPARTMENT_HEAD: 'Department Head',
+  TEAM_LEADER: 'Team Leader',
+  TEAM_LEAD: 'Team Leader',
+  EMPLOYEE: 'Employee',
+  MEMBER: 'Employee',
+  INTERN: 'Intern',
+  GUEST: 'Guest',
+  VIEWER: 'Viewer',
+};
+
+export function RoleBadge({ role }: { role?: string | null }) {
+  const normalized = (role ?? 'EMPLOYEE').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const label = ROLE_BADGE_LABELS[normalized] ?? role ?? 'Employee';
+
+  let toneClass = 'bg-surface-subtle text-on-surface border border-border';
+  if (normalized === 'OWNER' || normalized === 'ADMIN') {
+    toneClass = 'bg-primary-tint text-on-primary-tint';
+  } else if (normalized === 'DEPARTMENT_HEAD' || normalized === 'MANAGER' || normalized === 'TEAM_LEADER' || normalized === 'TEAM_LEAD') {
+    toneClass = 'bg-surface-subtle text-on-surface border border-border-strong';
+  } else if (normalized === 'INTERN') {
+    toneClass = 'bg-warning-tint text-on-warning-tint';
+  } else if (normalized === 'EMPLOYEE' || normalized === 'MEMBER') {
+    toneClass = 'bg-success-tint text-on-success-tint';
+  } else if (normalized === 'GUEST' || normalized === 'VIEWER') {
+    toneClass = 'bg-surface-muted text-text-secondary';
+  }
+
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-label text-label-sm whitespace-nowrap ${toneClass}`}>
+      {label}
     </span>
   );
 }

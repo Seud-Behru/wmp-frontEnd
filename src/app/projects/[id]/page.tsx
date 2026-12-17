@@ -1,21 +1,28 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Flag, Plus } from 'lucide-react';
+import { Flag, Pencil, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { ProjectTabsHeader } from '@/components/projects/ProjectTabsHeader';
 import { AvatarCircle } from '@/components/ui/Badges';
 import { ApiClientError } from '@/lib/api/client';
-import { projectsApi } from '@/lib/api/projects';
+import { projectsApi, type Milestone } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
-import { formatCalendarDate } from '@/lib/utils/dates';
+import { formatCalendarDate, formatScheduleDateTimeAddis } from '@/lib/utils/dates';
+
+const MILESTONE_STATUSES = [
+  { value: 'PLANNED', label: 'Planned' },
+  { value: 'IN_PROGRESS', label: 'In Progress' },
+  { value: 'AT_RISK', label: 'At Risk' },
+  { value: 'COMPLETED', label: 'Completed' },
+] as const;
 
 function toInitials(name?: string): string {
   if (!name) return 'U';
@@ -34,6 +41,24 @@ export default function ProjectOverviewPage() {
 
   const [msName, setMsName] = useState('');
   const [msDueDate, setMsDueDate] = useState('');
+  const [editingMilestone, setEditingMilestone] = useState<Milestone | null>(null);
+  const [editMsName, setEditMsName] = useState('');
+  const [editMsDescription, setEditMsDescription] = useState('');
+  const [editMsDueDate, setEditMsDueDate] = useState('');
+  const [editMsStatus, setEditMsStatus] = useState('PLANNED');
+  const [editMsError, setEditMsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingMilestone) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditingMilestone(null);
+        setEditMsError(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [editingMilestone]);
 
   const projectQuery = useQuery({
     queryKey: queryKeys.project(params.id),
@@ -77,6 +102,55 @@ export default function ProjectOverviewPage() {
       pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to create milestone' });
     },
   });
+
+  const updateMilestoneMutation = useMutation({
+    mutationFn: (input: { milestoneId: string; name: string; description?: string; dueDate?: string; status: string }) =>
+      projectsApi.updateMilestone(params.id, input.milestoneId, {
+        name: input.name,
+        description: input.description,
+        dueDate: input.dueDate,
+        status: input.status,
+      }),
+    onSuccess: () => {
+      setEditingMilestone(null);
+      setEditMsError(null);
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMilestones(params.id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.project(params.id) });
+      pushToast({ kind: 'success', title: 'Milestone updated' });
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.title : 'Failed to update milestone';
+      setEditMsError(msg);
+      pushToast({ kind: 'error', title: msg });
+    },
+  });
+
+  const openEditMilestone = (m: Milestone) => {
+    setEditingMilestone(m);
+    setEditMsName(m.name ?? '');
+    setEditMsDescription(m.description ?? '');
+    setEditMsDueDate(m.dueDate ? m.dueDate.slice(0, 10) : '');
+    setEditMsStatus(m.status ?? 'PLANNED');
+    setEditMsError(null);
+  };
+
+  const handleSaveMilestone = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMilestone?.id) return;
+    const trimmedName = editMsName.trim();
+    if (!trimmedName) {
+      setEditMsError('Milestone name is required.');
+      return;
+    }
+    setEditMsError(null);
+    updateMilestoneMutation.mutate({
+      milestoneId: editingMilestone.id,
+      name: trimmedName,
+      description: editMsDescription.trim() || undefined,
+      dueDate: editMsDueDate || undefined,
+      status: editMsStatus,
+    });
+  };
 
   if (projectQuery.isLoading) {
     return (
@@ -141,9 +215,9 @@ export default function ProjectOverviewPage() {
                 </span>
               </div>
               <div>
-                <span className="text-text-secondary block">Schedule</span>
+                <span className="text-text-secondary block">Schedule (EAT)</span>
                 <span className="font-title text-title-sm text-on-surface tabular-nums">
-                  {formatCalendarDate(project.startDate)} → {formatCalendarDate(project.endDate)}
+                  {formatScheduleDateTimeAddis(project.startAt, project.startDate)} → {formatScheduleDateTimeAddis(project.dueAt, project.endDate)}
                 </span>
               </div>
             </div>
@@ -195,16 +269,32 @@ export default function ProjectOverviewPage() {
               <div className="divide-y divide-border">
                 {milestones.map((m) => (
                   <div key={m.id} className="px-gutter-lg py-3 flex items-center justify-between gap-3">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-title text-title-sm text-on-surface">{m.name}</div>
+                      {m.description && (
+                        <p className="font-body text-body-sm text-text-secondary truncate">{m.description}</p>
+                      )}
                       <div className="font-body text-body-sm text-text-secondary tabular-nums">
                         Due {formatCalendarDate(m.dueDate)} · {m.completedTaskCount ?? 0}/{m.taskCount ?? 0} tasks (
                         {Math.round(m.percentComplete ?? 0)}%)
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm text-on-surface">
-                      {m.status}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm text-on-surface">
+                        {m.status}
+                      </span>
+                      {canManageMilestones && m.id && (
+                        <button
+                          type="button"
+                          onClick={() => openEditMilestone(m)}
+                          aria-label={`Edit milestone ${m.name ?? ''}`}
+                          className="h-8 px-2.5 rounded border border-border-strong hover:bg-surface-subtle font-label text-label-sm inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -216,9 +306,11 @@ export default function ProjectOverviewPage() {
         <aside className="lg:col-span-4 bg-surface border border-border rounded-md p-gutter-md flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <h2 className="font-title text-title-md text-on-surface">Project Team ({members.length})</h2>
-            <Link href={`/projects/${project.id}/settings`} className="font-label text-label-sm text-primary hover:underline">
-              Manage
-            </Link>
+            {canManageMilestones && (
+              <Link href={`/projects/${project.id}/settings`} className="font-label text-label-sm text-primary hover:underline">
+                Manage
+              </Link>
+            )}
           </div>
           {members.length === 0 ? (
             <p className="text-body-sm text-text-secondary py-2">No explicit project members added.</p>
@@ -237,6 +329,121 @@ export default function ProjectOverviewPage() {
           )}
         </aside>
       </div>
+
+      {editingMilestone && (
+        <div
+          className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-milestone-title"
+          onClick={() => {
+            setEditingMilestone(null);
+            setEditMsError(null);
+          }}
+        >
+          <form
+            onSubmit={handleSaveMilestone}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3"
+          >
+            <h2 id="edit-milestone-title" className="font-headline text-headline-md text-on-surface">
+              Edit Milestone
+            </h2>
+
+            {editMsError && (
+              <div role="alert" className="p-2.5 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-sm">
+                {editMsError}
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="edit-milestone-name" className="block font-label text-label-sm text-on-surface mb-1">
+                Name <span className="text-danger">*</span>
+              </label>
+              <input
+                id="edit-milestone-name"
+                type="text"
+                autoFocus
+                value={editMsName}
+                onChange={(e) => {
+                  setEditMsName(e.target.value);
+                  if (editMsError) setEditMsError(null);
+                }}
+                className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-milestone-desc" className="block font-label text-label-sm text-on-surface mb-1">
+                Description
+              </label>
+              <textarea
+                id="edit-milestone-desc"
+                rows={2}
+                value={editMsDescription}
+                onChange={(e) => setEditMsDescription(e.target.value)}
+                className="w-full p-2.5 rounded border border-border-strong bg-surface text-body-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="edit-milestone-due" className="block font-label text-label-sm text-on-surface mb-1">
+                  Due Date
+                </label>
+                <input
+                  id="edit-milestone-due"
+                  type="date"
+                  value={editMsDueDate}
+                  onChange={(e) => setEditMsDueDate(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="edit-milestone-status" className="block font-label text-label-sm text-on-surface mb-1">
+                  Status
+                </label>
+                <select
+                  id="edit-milestone-status"
+                  value={editMsStatus}
+                  onChange={(e) => setEditMsStatus(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
+                >
+                  {MILESTONE_STATUSES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                  {!MILESTONE_STATUSES.some((s) => s.value === editMsStatus) && editMsStatus && (
+                    <option value={editMsStatus}>{editMsStatus}</option>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMilestone(null);
+                  setEditMsError(null);
+                }}
+                className="h-9 px-3 rounded border border-border-strong font-label text-label-md"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!editMsName.trim() || updateMilestoneMutation.isPending}
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
+              >
+                {updateMilestoneMutation.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 }

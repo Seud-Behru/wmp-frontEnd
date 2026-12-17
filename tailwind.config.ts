@@ -11,11 +11,11 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        primary: '#5146D8',
+        primary: '#1679BE',
         'on-primary': '#FFFFFF',
-        'primary-hover': '#4338CA',
-        'primary-tint': '#F3EEFF',
-        'on-primary-tint': '#3827C0',
+        'primary-hover': '#12629B',
+        'primary-tint': '#E8F4FC',
+        'on-primary-tint': '#0E5080',
         background: '#F8F9FB',
         'on-background': '#20242C',
         surface: '#FFFFFF',

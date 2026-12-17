@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import { TASK_STATUS_LABELS } from '@/components/ui/Badges';
 import { ApiClientError } from '@/lib/api/client';
@@ -21,6 +22,8 @@ import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { isTaskOverdue, tasksApi } from '@/lib/api/tasks';
 import { worklogsApi } from '@/lib/api/worklogs';
+import { canViewReports } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 
 function sanitizeCsvCell(val: string): string {
   const neutralized = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
@@ -28,6 +31,9 @@ function sanitizeCsvCell(val: string): string {
 }
 
 export default function ReportsAndAnalyticsPage() {
+  const permissions = useAuthSession((s) => s.permissions);
+  const canRead = canViewReports(permissions);
+
   const [selectedProjectId, setSelectedProjectId] = useState('ALL');
   const [reportEntity, setReportEntity] = useState<'TASKS' | 'WORK_LOGS' | 'PROJECTS'>('TASKS');
   const [groupBy, setGroupBy] = useState<'PROJECT' | 'STATUS' | 'PRIORITY'>('PROJECT');
@@ -35,6 +41,7 @@ export default function ReportsAndAnalyticsPage() {
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects({ page: 1, pageSize: 100 }),
     queryFn: () => projectsApi.list({ page: 1, pageSize: 100 }),
+    enabled: canRead,
   });
 
   const tasksQuery = useQuery({
@@ -49,11 +56,13 @@ export default function ReportsAndAnalyticsPage() {
         page: 1,
         pageSize: 100,
       }),
+    enabled: canRead,
   });
 
   const worklogsQuery = useQuery({
     queryKey: queryKeys.workLogs({ page: 1, pageSize: 100 }),
     queryFn: () => worklogsApi.list({ page: 1, pageSize: 100 }),
+    enabled: canRead,
   });
 
   const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
@@ -74,7 +83,7 @@ export default function ReportsAndAnalyticsPage() {
   const projectKpisQuery = useQuery({
     queryKey: queryKeys.projectKpis(kpiProjectId || 'none'),
     queryFn: () => dashboardsApi.getProjectKpis(kpiProjectId),
-    enabled: Boolean(kpiProjectId),
+    enabled: canRead && Boolean(kpiProjectId),
   });
 
   const projectKeyMap = useMemo(() => {
@@ -156,6 +165,14 @@ export default function ReportsAndAnalyticsPage() {
   };
 
   const isLoading = projectsQuery.isLoading || tasksQuery.isLoading;
+
+  if (permissions && !canRead) {
+    return (
+      <AppShell breadcrumb={['Reports & KPIs']}>
+        <ForbiddenState />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell breadcrumb={['Reports & KPIs']}>

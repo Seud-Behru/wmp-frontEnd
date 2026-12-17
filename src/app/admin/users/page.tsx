@@ -1,15 +1,17 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CheckCircle2, Clock, Search, Shield, Trash2, UserMinus } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, MailPlus, Search, Shield, Trash2, UserMinus } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import { AvatarCircle } from '@/components/ui/Badges';
 import { ApiClientError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { rolesApi, usersApi, type UserRecord } from '@/lib/api/users';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canManageInvitations, canManageRoles, canManageUsers } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
@@ -25,8 +27,10 @@ export default function AdminUsersPage() {
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canManageUsers = hasPermission(permissions, 'users', 'update');
-  const canManageRoles = hasPermission(permissions, 'roles', 'update') || hasPermission(permissions, 'users', 'update');
+  const canAccessUsers = canManageUsers(permissions);
+  const canManageUsersState = canAccessUsers;
+  const canManageRolesState = canManageRoles(permissions) || canAccessUsers;
+  const canInvite = canManageInvitations(permissions);
 
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
@@ -42,12 +46,13 @@ export default function AdminUsersPage() {
   const usersQuery = useQuery({
     queryKey: queryKeys.users({ page, pageSize: 20, q, status }),
     queryFn: () => usersApi.list({ page, pageSize: 20, q: q.trim() || undefined, status: status || undefined }),
+    enabled: canAccessUsers,
   });
 
   const rolesQuery = useQuery({
     queryKey: queryKeys.roles,
     queryFn: () => rolesApi.list(),
-    enabled: canManageRoles,
+    enabled: canManageRolesState,
   });
 
   const userRolesQuery = useQuery({
@@ -113,6 +118,14 @@ export default function AdminUsersPage() {
   const users = usersQuery.data?.items ?? [];
   const total = usersQuery.data?.total ?? 0;
 
+  if (permissions && !canAccessUsers) {
+    return (
+      <AppShell breadcrumb={['Administration', 'Users']}>
+        <ForbiddenState />
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell breadcrumb={['Administration', 'Users']}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -122,9 +135,19 @@ export default function AdminUsersPage() {
             Organization directory, status management, role assignments, and history-preserving deactivation.
           </p>
         </div>
-        <span className="px-3 py-1.5 rounded bg-surface-subtle border border-border font-label text-label-sm text-text-secondary">
-          New users join via /register + email OTP
-        </span>
+        {canInvite ? (
+          <Link
+            href="/admin/invitations"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md"
+          >
+            <MailPlus className="w-4 h-4" />
+            <span>Manage Invitations</span>
+          </Link>
+        ) : (
+          <span className="px-3 py-1.5 rounded bg-surface-subtle border border-border font-label text-label-sm text-text-secondary">
+            New users join via organization invitation
+          </span>
+        )}
       </div>
 
       {/* Filters */}
@@ -213,7 +236,7 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {canManageUsers && (
+                      {canManageUsersState && (
                         <button
                           type="button"
                           onClick={() => {
@@ -226,7 +249,7 @@ export default function AdminUsersPage() {
                           Edit
                         </button>
                       )}
-                      {canManageRoles && (
+                      {canManageRolesState && (
                         <button
                           type="button"
                           onClick={() => setRolesUser(u)}
@@ -235,7 +258,7 @@ export default function AdminUsersPage() {
                           <Shield className="w-3.5 h-3.5 text-primary" /> Roles
                         </button>
                       )}
-                      {canManageUsers && u.status !== 'DEACTIVATED' && (
+                      {canManageUsersState && u.status !== 'DEACTIVATED' && (
                         <button
                           type="button"
                           onClick={() => setDeactivateTarget(u)}

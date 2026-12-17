@@ -22,10 +22,10 @@ import {
   isTaskOverdue,
   tasksApi,
 } from '@/lib/api/tasks';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canBulkUpdateTasks, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
-import { formatCalendarDate } from '@/lib/utils/dates';
+import { formatScheduleDateTimeAddis } from '@/lib/utils/dates';
 
 type ScopeMode = 'MY' | 'ALL';
 type MyTaskView = 'all' | 'today' | 'week' | 'overdue';
@@ -36,7 +36,7 @@ export default function MyTasksPage() {
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canCreate = hasPermission(permissions, 'tasks', 'create');
-  const canUpdate = hasPermission(permissions, 'tasks', 'update');
+  const canBulkUpdate = canBulkUpdateTasks(permissions);
 
   const [scope, setScope] = useState<ScopeMode>('MY');
   const [myView, setMyView] = useState<MyTaskView>('all');
@@ -337,7 +337,7 @@ export default function MyTasksPage() {
       </div>
 
       {/* Bulk Action Toolbar */}
-      {canUpdate && selectedIds.length > 0 && (
+      {canBulkUpdate && selectedIds.length > 0 && (
         <div className="bg-primary-tint border border-primary/30 rounded-md px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <span className="font-label text-label-md text-on-primary-tint tabular-nums">
             {selectedIds.length} task(s) selected
@@ -430,7 +430,7 @@ export default function MyTasksPage() {
           <table className="w-full min-w-[760px] text-left border-collapse">
             <thead className="bg-surface-subtle border-b border-border">
               <tr>
-                {canUpdate && (
+                {canBulkUpdate && (
                   <th className="w-10 px-3 py-2.5">
                     <input
                       type="checkbox"
@@ -446,7 +446,7 @@ export default function MyTasksPage() {
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Priority</th>
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Status</th>
                 <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Assignees</th>
-                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Due Date</th>
+                <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Deadline (EAT)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border text-body-sm">
@@ -457,7 +457,7 @@ export default function MyTasksPage() {
                 const projectName = t.projectId ? projectMap.get(t.projectId) ?? t.projectKey : t.projectKey;
                 return (
                   <tr key={t.id} className="hover:bg-surface-subtle/60">
-                    {canUpdate && t.id && (
+                    {canBulkUpdate && t.id && (
                       <td className="px-3 py-3">
                         <input
                           type="checkbox"
@@ -504,8 +504,8 @@ export default function MyTasksPage() {
                     <td className="px-3 py-3 font-label text-label-sm text-text-secondary tabular-nums">
                       {activeAssignees.length} assignee{activeAssignees.length === 1 ? '' : 's'}
                     </td>
-                    <td className="px-3 py-3 font-body text-body-sm tabular-nums text-text-secondary">
-                      {formatCalendarDate(t.dueDate)}
+                    <td className="px-3 py-3 font-body text-body-sm tabular-nums text-text-secondary whitespace-nowrap">
+                      {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
                     </td>
                   </tr>
                 );

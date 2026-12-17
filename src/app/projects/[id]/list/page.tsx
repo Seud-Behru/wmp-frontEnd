@@ -25,7 +25,7 @@ import {
 } from '@/lib/api/tasks';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
-import { formatCalendarDate } from '@/lib/utils/dates';
+import { formatScheduleDateTimeAddis } from '@/lib/utils/dates';
 
 export default function ProjectTaskListPage() {
   const params = useParams<{ id: string }>();
@@ -52,7 +52,9 @@ export default function ProjectTaskListPage() {
   const projectTasks = useMemo(() => {
     const list = (tasksQuery.data?.items ?? []).filter((t) => !t.archivedAt);
     return [...list].sort((a, b) => {
-      if (sortField === 'dueDate') return (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999');
+      if (sortField === 'dueDate') {
+        return (a.dueAt ?? a.dueDate ?? '9999').localeCompare(b.dueAt ?? b.dueDate ?? '9999');
+      }
       if (sortField === 'priority') return (a.priority ?? '').localeCompare(b.priority ?? '');
       return (a.seq ?? 0) - (b.seq ?? 0);
     });
@@ -174,7 +176,7 @@ export default function ProjectTaskListPage() {
                   {showEstimate && (
                     <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Estimate</th>
                   )}
-                  <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Due Date</th>
+                  <th className="px-3 py-2.5 font-label text-label-sm text-text-secondary uppercase">Deadline (EAT)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border text-body-sm">
@@ -209,7 +211,9 @@ export default function ProjectTaskListPage() {
                       {showEstimate && (
                         <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">{t.estimateHours ?? 0}h</td>
                       )}
-                      <td className="px-3 py-3 tabular-nums text-text-secondary">{formatCalendarDate(t.dueDate)}</td>
+                      <td className="px-3 py-3 tabular-nums text-text-secondary whitespace-nowrap">
+                        {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
+                      </td>
                     </tr>
                   );
                 })}

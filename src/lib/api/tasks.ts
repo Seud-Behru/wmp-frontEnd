@@ -172,40 +172,90 @@ export function toAssignTaskInput(sel: AssignSelectionLike): AssignTaskInput {
   };
 }
 
-export function isTaskOverdue(task: Pick<ApiTask, 'status' | 'dueDate' | 'isOverdue'>): boolean {
+export function getEffectiveDueTimestampMs(
+  task: Pick<ApiTask, 'dueAt' | 'dueDate'>
+): number | null {
+  if (task.dueAt) {
+    const ms = new Date(task.dueAt).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return null;
+}
+
+export function isTaskOverdue(
+  task: Pick<ApiTask, 'status' | 'dueAt' | 'dueDate' | 'isOverdue'>,
+  now: Date = new Date()
+): boolean {
   if (task.status === 'DONE') return false;
+  const dueMs = getEffectiveDueTimestampMs(task);
+  if (dueMs !== null) {
+    return dueMs < now.getTime();
+  }
   if (task.isOverdue) return true;
   if (!task.dueDate) return false;
-  return task.dueDate.slice(0, 10) < getTodayAddisIso();
+  return task.dueDate.slice(0, 10) < getTodayAddisIso(now);
 }
 
-export function isTaskDueToday(task: Pick<ApiTask, 'status' | 'dueDate'>): boolean {
-  if (task.status === 'DONE' || !task.dueDate) return false;
-  return task.dueDate.slice(0, 10) === getTodayAddisIso();
+export function isTaskDueToday(
+  task: Pick<ApiTask, 'status' | 'dueAt' | 'dueDate'>,
+  now: Date = new Date()
+): boolean {
+  if (task.status === 'DONE') return false;
+  const today = getTodayAddisIso(now);
+  if (task.dueAt) {
+    const addisDay = timestampToAddisDate(task.dueAt);
+    if (addisDay) return addisDay === today;
+  }
+  if (!task.dueDate) return false;
+  return task.dueDate.slice(0, 10) === today;
 }
 
-export function getDaysUntilDue(task: Pick<ApiTask, 'status' | 'dueDate'>): number | null {
-  if (task.status === 'DONE' || !task.dueDate) return null;
-  return diffIsoDays(getTodayAddisIso(), task.dueDate.slice(0, 10));
+export function getDaysUntilDue(
+  task: Pick<ApiTask, 'status' | 'dueAt' | 'dueDate'>,
+  now: Date = new Date()
+): number | null {
+  if (task.status === 'DONE') return null;
+  const dueDay = (task.dueAt ? timestampToAddisDate(task.dueAt) : null) ?? task.dueDate?.slice(0, 10);
+  if (!dueDay) return null;
+  return diffIsoDays(getTodayAddisIso(now), dueDay);
 }
 
-export function isTaskDueSoon(task: Pick<ApiTask, 'status' | 'dueDate'>): boolean {
-  const days = getDaysUntilDue(task);
+export function isTaskDueSoon(
+  task: Pick<ApiTask, 'status' | 'dueAt' | 'dueDate' | 'isOverdue'>,
+  now: Date = new Date()
+): boolean {
+  if (task.status === 'DONE') return false;
+  const dueMs = getEffectiveDueTimestampMs(task);
+  if (dueMs !== null) {
+    const diffMs = dueMs - now.getTime();
+    return diffMs >= 0 && diffMs <= 48 * 3_600_000;
+  }
+  const days = getDaysUntilDue(task, now);
   return days !== null && days >= 0 && days <= 2;
 }
 
 export function isAssigneeCompletedLate(
   assignee: Pick<ApiTaskAssignee, 'completedAt'>,
-  dueDate?: string | null
+  dueTimestampOrDate?: string | null
 ): boolean {
-  if (!dueDate || !assignee.completedAt) return false;
+  if (!dueTimestampOrDate || !assignee.completedAt) return false;
+  if (dueTimestampOrDate.includes('T')) {
+    const completedMs = new Date(assignee.completedAt).getTime();
+    const dueMs = new Date(dueTimestampOrDate).getTime();
+    if (!Number.isNaN(completedMs) && !Number.isNaN(dueMs)) {
+      return completedMs > dueMs;
+    }
+  }
   const completedDay = timestampToAddisDate(assignee.completedAt);
-  return Boolean(completedDay && completedDay > dueDate.slice(0, 10));
+  return Boolean(completedDay && completedDay > dueTimestampOrDate.slice(0, 10));
 }
 
-export function isTaskCompletedLate(task: Pick<ApiTask, 'dueDate' | 'assignees'>): boolean {
-  if (!task.dueDate) return false;
-  return (task.assignees ?? []).some((a) => isAssigneeCompletedLate(a, task.dueDate));
+export function isTaskCompletedLate(
+  task: Pick<ApiTask, 'dueAt' | 'dueDate' | 'assignees'>
+): boolean {
+  const deadline = task.dueAt ?? task.dueDate;
+  if (!deadline) return false;
+  return (task.assignees ?? []).some((a) => isAssigneeCompletedLate(a, deadline));
 }
 
 export function getActiveAssignees(task: Pick<ApiTask, 'assignees'>): ApiTaskAssignee[] {

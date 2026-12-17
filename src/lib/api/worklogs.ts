@@ -5,6 +5,8 @@ export type ApiWorkLog = components['schemas']['worklogs.WorkLog'];
 export type WorkLogsPage = components['schemas']['worklogs.WorkLogsPage'];
 export type CreateWorkLogInput = components['schemas']['worklogs.CreateWorkLogInput'];
 export type UpdateWorkLogInput = components['schemas']['worklogs.UpdateWorkLogInput'];
+export type ApproveWorkLogInput = components['schemas']['worklogs.ApproveWorkLogInput'];
+export type RejectWorkLogInput = components['schemas']['worklogs.RejectWorkLogInput'];
 export type MissingLogsResponse = components['schemas']['worklogs.MissingLogsResponse'];
 export type ApiTimeEntry = components['schemas']['worklogs.TimeEntry'];
 export type TimeEntriesPage = components['schemas']['worklogs.TimeEntriesPage'];
@@ -59,6 +61,40 @@ export const worklogsApi = {
   update(id: string, input: UpdateWorkLogInput) {
     return apiRequest<ApiWorkLog>(`/work-logs/${encodeURIComponent(id)}`, {
       method: 'PATCH',
+      body: input,
+    });
+  },
+
+  delete(id: string, version: number) {
+    return apiRequest<void>(
+      `/work-logs/${encodeURIComponent(id)}?version=${encodeURIComponent(String(version))}`,
+      { method: 'DELETE' }
+    );
+  },
+
+  listReviewQueue(params: {
+    status?: string;
+    teamId?: string;
+    departmentId?: string;
+    userId?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    pageSize?: number;
+  } = {}) {
+    return apiRequest<WorkLogsPage>(`/work-logs/review-queue${toQuery(params)}`);
+  },
+
+  approve(id: string, input: ApproveWorkLogInput = {}) {
+    return apiRequest<ApiWorkLog>(`/work-logs/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+
+  reject(id: string, input: RejectWorkLogInput) {
+    return apiRequest<ApiWorkLog>(`/work-logs/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
       body: input,
     });
   },

@@ -20,6 +20,7 @@ export default function MilestonesAndCategoriesPage() {
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canCreateCategory = hasPermission(permissions, 'projects', 'create');
+  const canUpdateMilestone = hasPermission(permissions, 'projects', 'update');
   const [catName, setCatName] = useState('');
 
   const projectsQuery = useQuery({
@@ -51,6 +52,22 @@ export default function MilestonesAndCategoriesPage() {
     },
     onError: (err) => {
       pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to create category' });
+    },
+  });
+
+  const updateMilestoneStatusMutation = useMutation({
+    mutationFn: ({ projectId, milestoneId, status }: { projectId: string; milestoneId: string; status: string }) =>
+      projectsApi.updateMilestone(projectId, milestoneId, { status }),
+    onSuccess: (_updated, vars) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMilestones(vars.projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.project(vars.projectId) });
+      pushToast({ kind: 'success', title: 'Milestone status updated' });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to update milestone',
+      });
     },
   });
 
@@ -94,9 +111,30 @@ export default function MilestonesAndCategoriesPage() {
                     </div>
                   </div>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm">
-                  {m.status}
-                </span>
+                {canUpdateMilestone && m.projectId && m.id ? (
+                  <select
+                    aria-label={`Status for milestone ${m.name ?? ''}`}
+                    value={m.status ?? 'PLANNED'}
+                    disabled={updateMilestoneStatusMutation.isPending}
+                    onChange={(e) =>
+                      updateMilestoneStatusMutation.mutate({
+                        projectId: m.projectId!,
+                        milestoneId: m.id!,
+                        status: e.target.value,
+                      })
+                    }
+                    className="h-8 px-2 rounded border border-border-strong bg-surface font-label text-label-sm"
+                  >
+                    <option value="PLANNED">Planned</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="AT_RISK">At Risk</option>
+                    <option value="COMPLETED">Completed</option>
+                  </select>
+                ) : (
+                  <span className="px-2 py-0.5 rounded bg-surface-subtle font-label text-label-sm">
+                    {m.status}
+                  </span>
+                )}
               </div>
             ))}
           </div>

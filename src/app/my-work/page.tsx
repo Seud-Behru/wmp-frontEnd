@@ -25,6 +25,7 @@ import {
 import { worklogsApi } from '@/lib/api/worklogs';
 import {
   formatCalendarDate,
+  formatScheduleDateTimeAddis,
   formatTimestampAddis,
   getTodayAddisIso,
   getWeekStartMondayIso,
@@ -147,7 +148,7 @@ export default function MyWorkPage() {
                         <span className="font-body text-body-sm text-danger">
                           {t.status === 'BLOCKED'
                             ? 'Blocked'
-                            : `Overdue · Due ${formatCalendarDate(t.dueDate)}`}
+                            : `Overdue · Due ${formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}`}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -190,6 +191,9 @@ export default function MyWorkPage() {
                         <span className="font-title text-title-sm text-on-surface">{t.title}</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap">
+                          {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
+                        </span>
                         <PriorityBadge priority={t.priority} />
                         <StatusBadge
                           label={TASK_STATUS_LABELS[t.status ?? 'TODO'] ?? t.status}
@@ -230,8 +234,8 @@ export default function MyWorkPage() {
                         <span className="font-body text-body-md text-on-surface truncate">{t.title}</span>
                         {isTaskCompletedLate(t) && <CompletedLateBadge />}
                       </div>
-                      <span className="font-body text-body-sm text-text-secondary tabular-nums shrink-0">
-                        {formatCalendarDate(t.dueDate)}
+                      <span className="font-body text-body-sm text-text-secondary tabular-nums shrink-0 whitespace-nowrap">
+                        {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
                       </span>
                     </Link>
                   ))}

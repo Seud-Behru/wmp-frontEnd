@@ -27,12 +27,8 @@ export function useCurrentUser(): {
   const fallbackUser = users.find((u) => u.id === currentUserId) ?? users[0];
 
   if (authUser) {
-    const primaryRole = getPrimaryRoleLabel(permissions).toUpperCase();
-    const mappedRole: RoleCode = (
-      ['OWNER', 'ADMIN', 'MANAGER', 'TEAM_LEAD', 'MEMBER', 'GUEST', 'VIEWER'].includes(primaryRole)
-        ? primaryRole
-        : 'MEMBER'
-    ) as RoleCode;
+    const primaryRole = getPrimaryRoleLabel(permissions).trim().toUpperCase();
+    const mappedRole = (primaryRole || 'MEMBER') as RoleCode;
 
     return {
       user: {

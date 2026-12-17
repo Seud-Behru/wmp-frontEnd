@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useRef, useMemo, useState } from 'react';
 import { Controller, type FieldErrors, useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
 import {
   AssignmentScopePicker,
@@ -18,8 +19,14 @@ import {
 import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { canCreateProject } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import {
+  addisDateTimeToUtcIso,
+  getDefaultEndOfWorkdayAddis,
+  getDefaultStartAddis,
+} from '@/lib/utils/dates';
 
 const assignmentScopeSchema = z.object({
   scope: z.enum(['INDIVIDUAL', 'TEAM', 'DEPARTMENT']),
@@ -55,15 +62,35 @@ const createProjectSchema = z
     completionRule: z.enum(['ALL_ASSIGNEES_DONE', 'ANY_ASSIGNEE_DONE', 'MANUAL']),
     status: z.enum(['PLANNED', 'ACTIVE', 'ON_HOLD']),
     startDate: z.string().optional(),
+    startTime: z.string().optional(),
     endDate: z.string().optional(),
+    endTime: z.string().optional(),
   })
   .superRefine((v, ctx) => {
-    if (v.startDate && v.endDate && v.endDate < v.startDate) {
+    if (Boolean(v.startDate) !== Boolean(v.startTime)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'End date must be on or after start date.',
+        message: 'Provide both start date and start time.',
+        path: ['startDate'],
+      });
+    }
+    if (Boolean(v.endDate) !== Boolean(v.endTime)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide both deadline date and time.',
         path: ['endDate'],
       });
+    }
+    if (v.startDate && v.startTime && v.endDate && v.endTime) {
+      const startIso = addisDateTimeToUtcIso(v.startDate, v.startTime);
+      const dueIso = addisDateTimeToUtcIso(v.endDate, v.endTime);
+      if (startIso && dueIso && new Date(dueIso).getTime() <= new Date(startIso).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Deadline must be after start time.',
+          path: ['endDate'],
+        });
+      }
     }
     const err = getAssignmentScopeError(v.assignment);
     if (err) {
@@ -81,13 +108,22 @@ export default function CreateProjectPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const authUser = useAuthSession((s) => s.user);
+  const permissions = useAuthSession((s) => s.permissions);
+  const canCreate = canCreateProject(permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
   const assignmentPickerRef = useRef<AssignmentScopePickerHandle>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  const defaultSchedule = useMemo(() => {
+    const start = getDefaultStartAddis();
+    const due = getDefaultEndOfWorkdayAddis(start.date, start.time);
+    return { start, due };
+  }, []);
+
   const categoriesQuery = useQuery({
     queryKey: queryKeys.projectCategories,
     queryFn: () => projectsApi.listCategories(),
+    enabled: canCreate,
   });
 
   const {
@@ -110,14 +146,25 @@ export default function CreateProjectPage() {
       visibility: 'TEAM',
       completionRule: 'ALL_ASSIGNEES_DONE',
       status: 'ACTIVE',
-      startDate: '',
-      endDate: '',
+      startDate: defaultSchedule.start.date,
+      startTime: defaultSchedule.start.time,
+      endDate: defaultSchedule.due.date,
+      endTime: defaultSchedule.due.time,
     },
   });
 
   const createMutation = useMutation({
-    mutationFn: (vals: CreateProjectForm) =>
-      projectsApi.create({
+    mutationFn: (vals: CreateProjectForm) => {
+      const startAt =
+        vals.startDate && vals.startTime
+          ? addisDateTimeToUtcIso(vals.startDate, vals.startTime) ?? undefined
+          : undefined;
+      const dueAt =
+        vals.endDate && vals.endTime
+          ? addisDateTimeToUtcIso(vals.endDate, vals.endTime) ?? undefined
+          : undefined;
+
+      return projectsApi.create({
         key: vals.key,
         name: vals.name.trim(),
         description: vals.description?.trim() || undefined,
@@ -128,9 +175,12 @@ export default function CreateProjectPage() {
         visibility: vals.visibility,
         completionRule: vals.completionRule,
         status: vals.status,
+        startAt,
+        dueAt,
         startDate: vals.startDate || undefined,
         endDate: vals.endDate || undefined,
-      }),
+      });
+    },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       pushToast({ kind: 'success', title: `Created project ${created.key ?? ''}` });
@@ -147,6 +197,14 @@ export default function CreateProjectPage() {
         'startDate',
         'endDate',
       ]);
+      if (err instanceof ApiClientError && err.fieldErrors) {
+        if (err.fieldErrors.startAt) {
+          setError('startDate', { type: 'server', message: err.fieldErrors.startAt });
+        }
+        if (err.fieldErrors.dueAt) {
+          setError('endDate', { type: 'server', message: err.fieldErrors.dueAt });
+        }
+      }
       setServerError(err instanceof ApiClientError ? err.title : 'Failed to create project.');
     },
   });
@@ -159,6 +217,14 @@ export default function CreateProjectPage() {
       assignmentPickerRef.current?.focus();
     }
   };
+
+  if (permissions && !canCreate) {
+    return (
+      <AppShell breadcrumb={['Projects', 'Create project']}>
+        <ForbiddenState backHref="/projects" backLabel="Back to Projects" />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell breadcrumb={['Projects', 'Create project']}>
@@ -261,43 +327,42 @@ export default function CreateProjectPage() {
 
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">Schedule &amp; Rules</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Status</label>
-                <select {...register('status')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                <label htmlFor="prj-status" className="block font-label text-label-md text-on-surface mb-1">Status</label>
+                <select id="prj-status" {...register('status')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
                   <option value="ACTIVE">Active</option>
                   <option value="PLANNED">Planned</option>
                   <option value="ON_HOLD">On Hold</option>
                 </select>
               </div>
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Start Date</label>
-                <input type="date" {...register('startDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
-              </div>
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">End Date</label>
-                <input type="date" {...register('endDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
-                {errors.endDate && <p className="mt-1 text-label-sm text-danger">{errors.endDate.message}</p>}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Visibility</label>
-                <select {...register('visibility')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
+                <label htmlFor="prj-visibility" className="block font-label text-label-md text-on-surface mb-1">Visibility</label>
+                <select id="prj-visibility" {...register('visibility')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
                   <option value="PRIVATE">Private (members only)</option>
                   <option value="TEAM">Team</option>
                   <option value="DEPARTMENT">Department</option>
                   <option value="COMPANY">Company</option>
                 </select>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block font-label text-label-md text-on-surface mb-1">Task Done Rule</label>
-                <select {...register('completionRule')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm">
-                  <option value="ALL_ASSIGNEES_DONE">All assignees done</option>
-                  <option value="ANY_ASSIGNEE_DONE">Any assignee done</option>
-                  <option value="MANUAL">Manual</option>
-                </select>
+                <label htmlFor="prj-start-date" className="block font-label text-label-md text-on-surface mb-1">Start (EAT)</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input id="prj-start-date" type="date" {...register('startDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                  <input id="prj-start-time" type="time" aria-label="Start time (EAT)" {...register('startTime')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                </div>
+                {errors.startDate && <p className="mt-1 text-label-sm text-danger">{errors.startDate.message}</p>}
+              </div>
+              <div>
+                <label htmlFor="prj-end-date" className="block font-label text-label-md text-on-surface mb-1">Deadline (EAT)</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input id="prj-end-date" type="date" {...register('endDate')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                  <input id="prj-end-time" type="time" aria-label="Deadline time (EAT)" {...register('endTime')} className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm tabular-nums" />
+                </div>
+                {errors.endDate && <p className="mt-1 text-label-sm text-danger">{errors.endDate.message}</p>}
               </div>
             </div>
           </section>

@@ -1,9 +1,13 @@
-import { apiRequest, refreshAccessTokenSingleFlight } from '@/lib/api/client';
+import { ApiClientError, apiRequest, refreshAccessTokenSingleFlight } from '@/lib/api/client';
+import type { components } from '@/lib/api/generated/schema';
+import type { AcceptInviteInput } from '@/lib/api/invitations';
 import {
   useAuthSession,
   type AuthUserSummary,
   type EffectivePermissionsState,
 } from '@/lib/auth/tokenStore';
+
+export type ChangePasswordInput = components['schemas']['auth.ChangePasswordInput'];
 
 export interface AuthTokensResponse {
   accessToken: string;
@@ -17,12 +21,15 @@ export interface MessageResponse {
 }
 
 export const authApi = {
-  async register(input: { email: string; fullName: string; password: string }): Promise<MessageResponse> {
-    return apiRequest<MessageResponse>('/auth/register', {
+  async acceptInvite(input: AcceptInviteInput): Promise<AuthTokensResponse> {
+    const res = await apiRequest<AuthTokensResponse>('/auth/accept-invite', {
       method: 'POST',
       body: input,
       skipAuthRefresh: true,
+      redirectOnAuthFailure: false,
     });
+    useAuthSession.getState().setSession(res.accessToken, res.user);
+    return res;
   },
 
   async verifyOtp(input: { email: string; code: string }): Promise<MessageResponse> {
@@ -67,6 +74,14 @@ export const authApi = {
     });
   },
 
+  async changePassword(input: ChangePasswordInput): Promise<MessageResponse> {
+    return apiRequest<MessageResponse>('/auth/change-password', {
+      method: 'POST',
+      body: input,
+      skipAuthRefresh: true,
+    });
+  },
+
   async logout(): Promise<void> {
     try {
       await apiRequest<MessageResponse>('/auth/logout', {
@@ -79,7 +94,12 @@ export const authApi = {
   },
 
   async getMe(): Promise<AuthUserSummary> {
-    return apiRequest<AuthUserSummary>('/me');
+    const me = await apiRequest<AuthUserSummary>('/me');
+    const store = useAuthSession.getState();
+    if (store.accessToken) {
+      store.setSession(store.accessToken, me);
+    }
+    return me;
   },
 
   async getMyPermissions(): Promise<EffectivePermissionsState> {
@@ -93,12 +113,27 @@ export const authApi = {
       return false;
     }
     try {
-      const [me, perms] = await Promise.all([
-        authApi.getMe(),
-        authApi.getMyPermissions(),
-      ]);
+      const me = await authApi.getMe();
       useAuthSession.getState().setSession(token, me);
-      useAuthSession.getState().setPermissions(perms);
+      if (me.mustChangePassword) {
+        useAuthSession.getState().setPermissions(null);
+        return true;
+      }
+      try {
+        const perms = await authApi.getMyPermissions();
+        useAuthSession.getState().setPermissions(perms);
+      } catch (permErr) {
+        if (
+          permErr instanceof ApiClientError &&
+          permErr.status === 403 &&
+          permErr.code === 'PASSWORD_CHANGE_REQUIRED'
+        ) {
+          useAuthSession.getState().setMustChangePassword(true);
+          useAuthSession.getState().setPermissions(null);
+          return true;
+        }
+        throw permErr;
+      }
       return true;
     } catch {
       useAuthSession.getState().clearSession(false);

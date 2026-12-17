@@ -18,6 +18,9 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'WMP — Simbatech Trading PLC',
   description: 'Enterprise Work Management Platform for projects, tasks, teams, work logs, evaluations, and AI assistance.',
+  icons: {
+    icon: '/assets/logo/logo-nav_264725b3.png',
+  },
 };
 
 export default function RootLayout({

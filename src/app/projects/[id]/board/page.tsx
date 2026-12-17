@@ -27,7 +27,7 @@ import {
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
-import { formatCalendarDate } from '@/lib/utils/dates';
+import { formatScheduleDateTimeAddis } from '@/lib/utils/dates';
 
 const BOARD_COLUMNS = [
   { id: 'TODO', name: 'To Do' },
@@ -248,7 +248,9 @@ export default function ProjectKanbanBoardPage() {
                             )}
                             <span>{active.length}</span>
                           </div>
-                          <span className="tabular-nums">{formatCalendarDate(t.dueDate)}</span>
+                          <span className="tabular-nums text-right truncate">
+                            {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
+                          </span>
                         </div>
                         {canUpdate && t.id && (
                           <select

@@ -3,19 +3,20 @@
 import { Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
 import { AppShell } from '@/components/layout/AppShell';
+import { hasPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useWmpStore } from '@/lib/store/wmpStore';
-import { canUserAccessProject } from '@/lib/utils/permissions';
 
 export default function SemanticSearchPage() {
-  const { user } = useCurrentUser();
+  const permissions = useAuthSession((s) => s.permissions);
   const tasks = useWmpStore((s) => s.tasks);
   const projects = useWmpStore((s) => s.projects);
   const docs = useWmpStore((s) => s.wikiDocs);
   const [query, setQuery] = useState('procurement sign-off VAT threshold');
 
-  const visibleProjects = projects.filter((p) => canUserAccessProject(user, p));
+  const canReadProjects = !permissions || hasPermission(permissions, 'projects', 'read');
+  const visibleProjects = canReadProjects ? projects : [];
   const matches = [
     ...tasks
       .filter((t) => visibleProjects.some((p) => p.id === t.projectId))

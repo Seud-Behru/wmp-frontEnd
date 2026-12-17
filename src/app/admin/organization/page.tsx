@@ -2,14 +2,16 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, Building2, Layers, Plus, Trash2, Users } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
+import { UserCombobox, type UserComboboxOption } from '@/components/ui/UserCombobox';
 import { ApiClientError } from '@/lib/api/client';
-import { orgApi, type OrgUnitKind } from '@/lib/api/org';
+import { orgApi, type Department, type OrgUnitKind, type Team } from '@/lib/api/org';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usersApi } from '@/lib/api/users';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canAssignDepartmentHead, canAssignTeamLead, canManageOrganization, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatCalendarDate } from '@/lib/utils/dates';
@@ -18,13 +20,14 @@ type SelectedUnit = { kind: OrgUnitKind; id: string } | null;
 
 export default function AdminOrganizationPage() {
   const queryClient = useQueryClient();
+  const authUser = useAuthSession((s) => s.user);
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canManageOrg =
-    hasPermission(permissions, 'org', 'create') ||
-    hasPermission(permissions, 'departments', 'create') ||
-    hasPermission(permissions, 'teams', 'create');
+  const canAccessOrg = canManageOrganization(permissions);
+  const canManageOrg = canAccessOrg;
+  const canReadUsers = hasPermission(permissions, 'users', 'read');
+  const canAssignHead = canAssignDepartmentHead(permissions);
 
   const [selected, setSelected] = useState<SelectedUnit>(null);
   const [addMemberId, setAddMemberId] = useState('');
@@ -36,46 +39,86 @@ export default function AdminOrganizationPage() {
   const [formDeptId, setFormDeptId] = useState('');
   const [removeMemberTarget, setRemoveMemberTarget] = useState<{ kind: OrgUnitKind; id: string; userId: string; name: string } | null>(null);
   const [archiveUnitTarget, setArchiveUnitTarget] = useState<{ kind: OrgUnitKind; id: string; name: string } | null>(null);
+  const [assignHeadTarget, setAssignHeadTarget] = useState<{
+    deptId: string;
+    deptName: string;
+    currentHeadName?: string;
+    candidate: UserComboboxOption;
+  } | null>(null);
+  const [assignLeadTarget, setAssignLeadTarget] = useState<{
+    teamId: string;
+    teamName: string;
+    currentLeadName?: string;
+    candidate: UserComboboxOption;
+  } | null>(null);
 
   const deptsQuery = useQuery({
     queryKey: queryKeys.departments({ pageSize: 100 }),
     queryFn: () => orgApi.listDepartments({ page: 1, pageSize: 100 }),
+    enabled: canAccessOrg,
   });
   const teamsQuery = useQuery({
     queryKey: queryKeys.teams({ pageSize: 100 }),
     queryFn: () => orgApi.listTeams({ page: 1, pageSize: 100 }),
+    enabled: canAccessOrg,
   });
   const groupsQuery = useQuery({
     queryKey: queryKeys.groups({ pageSize: 100 }),
     queryFn: () => orgApi.listGroups({ page: 1, pageSize: 100 }),
+    enabled: canAccessOrg,
   });
   const programsQuery = useQuery({
     queryKey: queryKeys.programs({ pageSize: 100 }),
     queryFn: () => orgApi.listPrograms({ page: 1, pageSize: 100 }),
+    enabled: canAccessOrg,
   });
   const usersQuery = useQuery({
     queryKey: queryKeys.users({ pageSize: 100, status: 'ACTIVE' }),
     queryFn: () => usersApi.list({ page: 1, pageSize: 100, status: 'ACTIVE' }),
+    enabled: canAccessOrg && canReadUsers,
   });
 
-  const departments = deptsQuery.data?.items ?? [];
-  const teams = teamsQuery.data?.items ?? [];
-  const groups = groupsQuery.data?.items ?? [];
-  const programs = programsQuery.data?.items ?? [];
-  const users = usersQuery.data?.items ?? [];
+  const departments = useMemo(() => deptsQuery.data?.items ?? [], [deptsQuery.data]);
+  const teams = useMemo(() => teamsQuery.data?.items ?? [], [teamsQuery.data]);
+  const groups = useMemo(() => groupsQuery.data?.items ?? [], [groupsQuery.data]);
+  const programs = useMemo(() => programsQuery.data?.items ?? [], [programsQuery.data]);
+  const users = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data]);
 
   const activeUnit: SelectedUnit =
     selected ??
-    (teams[0]?.id
-      ? { kind: 'teams', id: teams[0].id }
-      : departments[0]?.id
+    (departments[0]?.id
       ? { kind: 'departments', id: departments[0].id }
+      : teams[0]?.id
+      ? { kind: 'teams', id: teams[0].id }
       : null);
 
   const membersQuery = useQuery({
     queryKey: activeUnit ? queryKeys.unitMembers(activeUnit.kind, activeUnit.id) : ['org-members', 'none'],
     queryFn: () => orgApi.listUnitMembers(activeUnit!.kind, activeUnit!.id),
     enabled: Boolean(activeUnit),
+  });
+
+  const selectedTeamEntity: Team | undefined =
+    activeUnit?.kind === 'teams' ? teams.find((t) => t.id === activeUnit.id) : undefined;
+  const selectedTeamDepartment: Department | undefined =
+    selectedTeamEntity?.departmentId
+      ? departments.find((d) => d.id === selectedTeamEntity.departmentId)
+      : undefined;
+  const canAssignSelectedTeamLead =
+    activeUnit?.kind === 'teams' &&
+    canAssignTeamLead(
+      permissions,
+      selectedTeamEntity?.departmentId,
+      selectedTeamDepartment?.headId,
+      authUser?.id
+    );
+
+  const selectedTeamDeptMembersQuery = useQuery({
+    queryKey: selectedTeamEntity?.departmentId
+      ? queryKeys.unitMembers('departments', selectedTeamEntity.departmentId)
+      : ['org-members', 'departments', 'none'],
+    queryFn: () => orgApi.listUnitMembers('departments', selectedTeamEntity!.departmentId!),
+    enabled: Boolean(canAssignSelectedTeamLead && selectedTeamEntity?.departmentId),
   });
 
   const invalidateAllOrg = () => {
@@ -169,6 +212,50 @@ export default function AdminOrganizationPage() {
     },
   });
 
+  const setDepartmentHeadMutation = useMutation({
+    mutationFn: ({ deptId, userId }: { deptId: string; userId: string }) =>
+      orgApi.setDepartmentHead(deptId, { userId }),
+    onSuccess: (updated) => {
+      setAssignHeadTarget(null);
+      invalidateAllOrg();
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.myPermissions });
+      pushToast({
+        kind: 'success',
+        title: `Department head updated${updated.headName ? `: ${updated.headName}` : ''}`,
+      });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to assign department head',
+        description: err instanceof ApiClientError && err.fieldErrors ? Object.values(err.fieldErrors)[0] : undefined,
+      });
+    },
+  });
+
+  const setTeamLeadMutation = useMutation({
+    mutationFn: ({ teamId, userId }: { teamId: string; userId: string }) =>
+      orgApi.setTeamLead(teamId, { userId }),
+    onSuccess: (updated) => {
+      setAssignLeadTarget(null);
+      invalidateAllOrg();
+      queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.myPermissions });
+      pushToast({
+        kind: 'success',
+        title: `Team leader updated${updated.leadName ? `: ${updated.leadName}` : ''}`,
+      });
+    },
+    onError: (err) => {
+      pushToast({
+        kind: 'error',
+        title: err instanceof ApiClientError ? err.title : 'Failed to assign team leader',
+        description: err instanceof ApiClientError && err.fieldErrors ? Object.values(err.fieldErrors)[0] : undefined,
+      });
+    },
+  });
+
   const isLoading = deptsQuery.isLoading || teamsQuery.isLoading || groupsQuery.isLoading || programsQuery.isLoading;
 
   const selectedEntity = activeUnit
@@ -181,8 +268,55 @@ export default function AdminOrganizationPage() {
       : programs.find((p) => p.id === activeUnit.id)
     : undefined;
 
+  const selectedDepartmentEntity: Department | undefined =
+    activeUnit?.kind === 'departments' ? (selectedEntity as Department | undefined) : undefined;
+
   const currentMembers = membersQuery.data?.items ?? [];
   const availableToAdd = users.filter((u) => u.id && !currentMembers.some((m) => m.userId === u.id));
+
+  const departmentHeadOptions = useMemo<UserComboboxOption[]>(
+    () =>
+      users
+        .filter((u) => Boolean(u.id) && (u.status ?? 'ACTIVE').toUpperCase() === 'ACTIVE')
+        .map((u) => ({
+          id: u.id!,
+          fullName: u.fullName || u.email || 'Unnamed user',
+          email: u.email,
+          subtitle: u.jobTitle,
+        })),
+    [users]
+  );
+
+  const teamLeadOptions = useMemo<UserComboboxOption[]>(
+    () =>
+      (selectedTeamDeptMembersQuery.data?.items ?? [])
+        .filter((m) => Boolean(m.userId) && (m.status ?? '').toUpperCase() === 'ACTIVE')
+        .map((m) => ({
+          id: m.userId!,
+          fullName: m.fullName || m.email || 'Unnamed member',
+          email: m.email,
+          subtitle: m.jobTitle,
+        })),
+    [selectedTeamDeptMembersQuery.data]
+  );
+
+  const currentDeptHeadName =
+    selectedDepartmentEntity?.headName ||
+    users.find((u) => u.id === selectedDepartmentEntity?.headId)?.fullName ||
+    currentMembers.find((m) => m.userId === selectedDepartmentEntity?.headId)?.fullName;
+
+  const currentTeamLeadName =
+    selectedTeamEntity?.leadName ||
+    users.find((u) => u.id === selectedTeamEntity?.leadId)?.fullName ||
+    currentMembers.find((m) => m.userId === selectedTeamEntity?.leadId)?.fullName;
+
+  if (permissions && !canAccessOrg) {
+    return (
+      <AppShell breadcrumb={['Administration', 'Organization']}>
+        <ForbiddenState />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell breadcrumb={['Administration', 'Organization']}>
@@ -337,6 +471,23 @@ export default function AdminOrganizationPage() {
                 <div className="border-b border-border pb-3 flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="font-headline text-headline-md text-on-surface">{selectedEntity.name}</h2>
+                    {activeUnit.kind === 'departments' && (
+                      <p className="font-body text-body-sm text-text-secondary mt-0.5">
+                        Department head:{' '}
+                        <strong className="text-on-surface font-medium">
+                          {currentDeptHeadName || 'Unassigned'}
+                        </strong>
+                      </p>
+                    )}
+                    {activeUnit.kind === 'teams' && (
+                      <p className="font-body text-body-sm text-text-secondary mt-0.5">
+                        {selectedTeamDepartment ? `${selectedTeamDepartment.name} · ` : ''}
+                        Team leader:{' '}
+                        <strong className="text-on-surface font-medium">
+                          {currentTeamLeadName || 'Unassigned'}
+                        </strong>
+                      </p>
+                    )}
                     {'description' in selectedEntity && selectedEntity.description && (
                       <p className="font-body text-body-sm text-text-secondary mt-0.5">{selectedEntity.description}</p>
                     )}
@@ -364,6 +515,59 @@ export default function AdminOrganizationPage() {
                     </button>
                   )}
                 </div>
+
+                {activeUnit.kind === 'departments' && canAssignHead && selectedDepartmentEntity?.id && (
+                  <div className="p-3 rounded border border-border bg-surface-subtle">
+                    <UserCombobox
+                      id="assign-department-head"
+                      label="Assign department head"
+                      placeholder="Search active users..."
+                      options={departmentHeadOptions}
+                      selectedUserId={selectedDepartmentEntity.headId}
+                      currentPersonName={currentDeptHeadName}
+                      loading={usersQuery.isLoading}
+                      disabled={setDepartmentHeadMutation.isPending}
+                      emptyMessage="No active users found."
+                      onSelectCandidate={(candidate) =>
+                        setAssignHeadTarget({
+                          deptId: selectedDepartmentEntity.id!,
+                          deptName: selectedDepartmentEntity.name ?? 'this department',
+                          currentHeadName: currentDeptHeadName,
+                          candidate,
+                        })
+                      }
+                    />
+                  </div>
+                )}
+
+                {activeUnit.kind === 'teams' && canAssignSelectedTeamLead && selectedTeamEntity?.id && (
+                  <div className="p-3 rounded border border-border bg-surface-subtle">
+                    <UserCombobox
+                      id="assign-team-lead-org"
+                      label="Assign team leader"
+                      placeholder="Search active department members..."
+                      options={teamLeadOptions}
+                      selectedUserId={selectedTeamEntity.leadId}
+                      currentPersonName={currentTeamLeadName}
+                      loading={selectedTeamDeptMembersQuery.isLoading}
+                      disabled={!selectedTeamEntity.departmentId || setTeamLeadMutation.isPending}
+                      emptyMessage="No active members in this team's department."
+                      helperText={
+                        selectedTeamEntity.departmentId
+                          ? `Showing active members of ${selectedTeamDepartment?.name ?? 'this department'}.`
+                          : 'Link this team to a department before assigning a team leader.'
+                      }
+                      onSelectCandidate={(candidate) =>
+                        setAssignLeadTarget({
+                          teamId: selectedTeamEntity.id!,
+                          teamName: selectedTeamEntity.name ?? 'this team',
+                          currentLeadName: currentTeamLeadName,
+                          candidate,
+                        })
+                      }
+                    />
+                  </div>
+                )}
 
                 {canManageOrg && (
                   <div className="p-3 rounded border border-border bg-surface-subtle flex flex-wrap items-center gap-2">
@@ -555,6 +759,77 @@ export default function AdminOrganizationPage() {
                 className="h-9 px-4 rounded bg-danger text-on-danger disabled:opacity-50 font-label text-label-md"
               >
                 Confirm Archive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {assignHeadTarget && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Assign department head?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Assign <strong>{assignHeadTarget.candidate.fullName}</strong> as the head of{' '}
+              <strong>{assignHeadTarget.deptName}</strong>
+              {assignHeadTarget.currentHeadName ? ` (replacing ${assignHeadTarget.currentHeadName})` : ''}?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={setDepartmentHeadMutation.isPending}
+                onClick={() => setAssignHeadTarget(null)}
+                className="h-9 px-3 rounded border border-border-strong"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={setDepartmentHeadMutation.isPending}
+                onClick={() =>
+                  setDepartmentHeadMutation.mutate({
+                    deptId: assignHeadTarget.deptId,
+                    userId: assignHeadTarget.candidate.id,
+                  })
+                }
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
+              >
+                {setDepartmentHeadMutation.isPending ? 'Assigning...' : 'Confirm Assign'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assignLeadTarget && (
+        <div className="fixed inset-0 z-50 bg-on-background/30 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md bg-surface border border-border rounded-lg p-gutter-lg flex flex-col gap-3">
+            <h2 className="font-headline text-headline-md text-on-surface">Assign team leader?</h2>
+            <p className="font-body text-body-sm text-text-secondary">
+              Assign <strong>{assignLeadTarget.candidate.fullName}</strong> as the leader of{' '}
+              <strong>{assignLeadTarget.teamName}</strong>
+              {assignLeadTarget.currentLeadName ? ` (replacing ${assignLeadTarget.currentLeadName})` : ''}?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={setTeamLeadMutation.isPending}
+                onClick={() => setAssignLeadTarget(null)}
+                className="h-9 px-3 rounded border border-border-strong"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={setTeamLeadMutation.isPending}
+                onClick={() =>
+                  setTeamLeadMutation.mutate({
+                    teamId: assignLeadTarget.teamId,
+                    userId: assignLeadTarget.candidate.id,
+                  })
+                }
+                className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
+              >
+                {setTeamLeadMutation.isPending ? 'Assigning...' : 'Confirm Assign'}
               </button>
             </div>
           </div>

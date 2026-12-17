@@ -40,14 +40,15 @@ import {
   getUserInitials,
   isAssigneeCompletedLate,
   isTaskCompletedLate,
+  isTaskDueSoon,
   isTaskOverdue,
   tasksApi,
 } from '@/lib/api/tasks';
 import { worklogsApi } from '@/lib/api/worklogs';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canAssignOthers, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
-import { formatCalendarDate, formatTimestampAddis } from '@/lib/utils/dates';
+import { formatCalendarDate, formatScheduleDateTimeAddis, formatTimestampAddis } from '@/lib/utils/dates';
 
 export default function TaskDetailsPage() {
   const params = useParams<{ id: string }>();
@@ -61,6 +62,7 @@ export default function TaskDetailsPage() {
   const canCreate = hasPermission(permissions, 'tasks', 'create');
   const canUpdate = hasPermission(permissions, 'tasks', 'update');
   const canDelete = hasPermission(permissions, 'tasks', 'delete');
+  const canAssign = canAssignOthers(permissions);
 
   const [newCheck, setNewCheck] = useState('');
   const [newComment, setNewComment] = useState('');
@@ -225,6 +227,8 @@ export default function TaskDetailsPage() {
         description: task.description || undefined,
         priority: task.priority ?? 'MEDIUM',
         status: 'TODO',
+        startAt: task.startAt || undefined,
+        dueAt: task.dueAt || undefined,
         startDate: task.startDate || undefined,
         dueDate: task.dueDate || undefined,
         estimateHours: task.estimateHours || undefined,
@@ -311,7 +315,7 @@ export default function TaskDetailsPage() {
   const overdue = isTaskOverdue(task);
   const completedLate = isTaskCompletedLate(task);
   const daysUntilDue = getDaysUntilDue(task);
-  const dueSoon = daysUntilDue !== null && daysUntilDue >= 0 && daysUntilDue <= 2;
+  const dueSoon = !overdue && isTaskDueSoon(task);
 
   return (
     <AppShell breadcrumb={[project?.name ?? task.projectKey ?? 'Project', task.key ?? 'Task']}>
@@ -393,10 +397,10 @@ export default function TaskDetailsPage() {
           <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>
             {overdue
-              ? `This task is past its due date (${formatCalendarDate(task.dueDate)}). Submit your work or coordinate with your lead as soon as possible.`
+              ? `This task is past its deadline (${formatScheduleDateTimeAddis(task.dueAt, task.dueDate)}). Submit your work or coordinate with your lead as soon as possible.`
               : daysUntilDue === 0
-                ? `This task is due today (${formatCalendarDate(task.dueDate)}) in Africa/Addis_Ababa time.`
-                : `Upcoming deadline: due on ${formatCalendarDate(task.dueDate)} (${daysUntilDue} day(s) remaining in Africa/Addis_Ababa time).`}
+                ? `This task is due today (${formatScheduleDateTimeAddis(task.dueAt, task.dueDate)}).`
+                : `Upcoming deadline: due on ${formatScheduleDateTimeAddis(task.dueAt, task.dueDate)}.`}
           </span>
         </div>
       )}
@@ -746,15 +750,15 @@ export default function TaskDetailsPage() {
                 </span>
               </div>
               <div>
-                <span className="font-label text-label-sm text-text-secondary block">Start Date</span>
+                <span className="font-label text-label-sm text-text-secondary block">Start</span>
                 <span className="font-label text-label-md text-on-surface tabular-nums">
-                  {formatCalendarDate(task.startDate)}
+                  {formatScheduleDateTimeAddis(task.startAt, task.startDate)}
                 </span>
               </div>
               <div>
-                <span className="font-label text-label-sm text-text-secondary block">Due Date</span>
+                <span className="font-label text-label-sm text-text-secondary block">Deadline</span>
                 <span className="font-label text-label-md text-on-surface tabular-nums">
-                  {formatCalendarDate(task.dueDate)}
+                  {formatScheduleDateTimeAddis(task.dueAt, task.dueDate)}
                 </span>
               </div>
               <div>
@@ -776,7 +780,7 @@ export default function TaskDetailsPage() {
               <h2 className="font-title text-title-sm text-on-surface">
                 Assignees ({activeAssignees.length})
               </h2>
-              {canUpdate && (
+              {canAssign && (
                 <Link href={`/tasks/${task.id}/edit`} className="font-label text-label-sm text-primary hover:underline">
                   Change
                 </Link>
@@ -790,7 +794,7 @@ export default function TaskDetailsPage() {
             <div className="divide-y divide-border">
               {activeAssignees.map((a) => {
                 const isMe = Boolean(authUser?.id && a.userId === authUser.id);
-                const late = isAssigneeCompletedLate(a, task.dueDate);
+                const late = isAssigneeCompletedLate(a, task.dueAt ?? task.dueDate);
                 return (
                   <div key={a.userId} className="py-2.5 flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
@@ -812,7 +816,7 @@ export default function TaskDetailsPage() {
                       <span className="font-mono text-label-sm text-text-muted">{a.source}</span>
                     </div>
 
-                    {(isMe || canUpdate) && a.userId && (
+                    {(isMe || canAssign) && a.userId && (
                       <div className="flex items-center gap-2 pl-9">
                         <select
                           aria-label={`Status for ${a.fullName ?? 'assignee'}`}

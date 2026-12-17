@@ -1,47 +1,95 @@
 'use client';
 
-import { AlertTriangle, Ban, CheckCircle2, Lock, Save, ShieldAlert } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Ban, CheckCircle2, Lock, Save } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useCurrentUser } from '@/components/hooks/useCurrentUser';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 import { AppShell } from '@/components/layout/AppShell';
+import { evaluationsApi } from '@/lib/api/evaluations';
+import { queryKeys } from '@/lib/api/queryKeys';
+import { hasScopedPermission } from '@/lib/auth/permissions';
+import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useWmpStore } from '@/lib/store/wmpStore';
 import type { PeriodStatus } from '@/lib/types/wmp';
-import { canViewEvaluationGrid } from '@/lib/utils/permissions';
 
 export default function EvaluationScoringGridPage() {
-  const { user } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const permissions = useAuthSession((s) => s.permissions);
   const tasks = useWmpStore((s) => s.tasks);
   const users = useWmpStore((s) => s.users);
   const projects = useWmpStore((s) => s.projects);
   const workLogs = useWmpStore((s) => s.workLogs);
-  const scoringModels = useWmpStore((s) => s.scoringModels);
-  const scores = useWmpStore((s) => s.scores);
-  const periodStatus = useWmpStore((s) => s.evaluationPeriodStatus);
-  const upsertScore = useWmpStore((s) => s.upsertScore);
-  const setEvaluationPeriodStatus = useWmpStore((s) => s.setEvaluationPeriodStatus);
+  const storeScoringModels = useWmpStore((s) => s.scoringModels);
+  const storeScores = useWmpStore((s) => s.scores);
+  const storePeriodStatus = useWmpStore((s) => s.evaluationPeriodStatus);
+  const storeUpsertScore = useWmpStore((s) => s.upsertScore);
+  const storeSetPeriodStatus = useWmpStore((s) => s.setEvaluationPeriodStatus);
+
+  const canView =
+    !permissions ||
+    hasScopedPermission(permissions, 'evaluations', 'read', 'DEPARTMENT') ||
+    hasScopedPermission(permissions, 'evaluations', 'create', 'TEAM');
+  const canEdit =
+    Boolean(permissions) &&
+    (hasScopedPermission(permissions, 'evaluations', 'create', 'TEAM') ||
+      hasScopedPermission(permissions, 'evaluations', 'update', 'DEPARTMENT'));
 
   const [scoreDate, setScoreDate] = useState('2026-11-30');
   const [projectId, setProjectId] = useState('proj-erp');
-  const [modelId, setModelId] = useState(scoringModels[0]?.id ?? 'sm-daily');
+  const [modelId, setModelId] = useState(storeScoringModels[0]?.id ?? 'sm-daily');
   const [workLogPreview, setWorkLogPreview] = useState<{ person: string; taskKey: string; text: string } | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [reopenModal, setReopenModal] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
 
+  // API Queries & Mutations
+  const scoresQuery = useQuery({
+    queryKey: queryKeys.evaluationScores({ scoreDate }),
+    queryFn: () => evaluationsApi.getScores({ scoreDate }),
+    enabled: canView,
+  });
+
+  const periodQuery = useQuery({
+    queryKey: queryKeys.evaluationPeriod,
+    queryFn: () => evaluationsApi.getPeriodStatus(),
+    enabled: canView,
+  });
+
+  const modelsQuery = useQuery({
+    queryKey: queryKeys.evaluationModels,
+    queryFn: () => evaluationsApi.getModels(),
+    enabled: canView,
+  });
+
+  const upsertMutation = useMutation({
+    mutationFn: (input: { modelId: string; taskId: string; userId: string; scoreDate: string; score: number; remark?: string }) =>
+      evaluationsApi.upsertScore(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['evaluations'] });
+    },
+  });
+
+  const periodMutation = useMutation({
+    mutationFn: (input: { status: 'OPEN' | 'IN_REVIEW' | 'FINALIZED'; reopenReason?: string }) =>
+      evaluationsApi.setPeriodStatus(input.status, input.reopenReason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['evaluations'] });
+    },
+  });
+
+  const scoringModels = modelsQuery.data?.items ?? storeScoringModels;
+  const scores = scoresQuery.data?.items ?? storeScores;
+  const periodStatus = (periodQuery.data?.status ?? storePeriodStatus) as PeriodStatus;
+
   // BR-07 & FR-EVL-12 & AT-07: Strict confidential evaluation gate
-  if (!canViewEvaluationGrid(user.role) && user.role !== 'VIEWER') {
+  if (permissions && !canView) {
     return (
       <AppShell breadcrumb={['Evaluation & Scoring']}>
-        <div className="bg-surface border border-border rounded-md p-8 text-center max-w-xl mx-auto mt-6">
-          <ShieldAlert className="w-8 h-8 text-danger mx-auto mb-2" />
-          <h1 className="font-headline text-headline-md text-on-surface">
-            Confidential Evaluation Access Restricted (BR-07 / AT-07)
-          </h1>
-          <p className="font-body text-body-sm text-text-secondary mt-1">
-            Evaluation scores, ratings, and supervisor remarks are visible only to authorized managers and evaluators. Peers never see evaluation data.
-          </p>
-        </div>
+        <ForbiddenState
+          title="Confidential Evaluation Access Restricted (BR-07 / AT-07)"
+          description="Evaluation scores, ratings, and supervisor remarks are visible only to authorized managers and evaluators. Peers never see evaluation data."
+        />
       </AppShell>
     );
   }
@@ -65,7 +113,7 @@ export default function EvaluationScoringGridPage() {
     setBanner(null);
     const num = Number(val);
     if (Number.isNaN(num)) return;
-    const res = upsertScore({
+    storeUpsertScore({
       modelId: activeModel.id,
       taskId,
       userId,
@@ -73,11 +121,20 @@ export default function EvaluationScoringGridPage() {
       score: num,
       remark,
     });
-    if (!res.ok) {
-      setBanner({ type: 'err', msg: res.error.title });
-    } else {
-      setBanner({ type: 'ok', msg: 'Score saved and audited (FR-EVL-05).' });
-    }
+    upsertMutation.mutate({
+      modelId: activeModel.id,
+      taskId,
+      userId,
+      scoreDate,
+      score: num,
+      remark,
+    });
+    setBanner({ type: 'ok', msg: 'Score saved and audited (FR-EVL-05).' });
+  };
+
+  const handleSetPeriodStatus = (status: PeriodStatus, reason?: string) => {
+    storeSetPeriodStatus(status, reason);
+    periodMutation.mutate({ status, reopenReason: reason });
   };
 
   return (
@@ -103,7 +160,7 @@ export default function EvaluationScoringGridPage() {
             <Lock className="w-3.5 h-3.5 text-primary" />
             Period: <strong>{periodStatus}</strong>
           </span>
-          {user.role !== 'VIEWER' && (
+          {canEdit && (
             <>
               {periodStatus === 'FINALIZED' ? (
                 <button
@@ -117,7 +174,7 @@ export default function EvaluationScoringGridPage() {
                 <select
                   aria-label="Period status"
                   value={periodStatus}
-                  onChange={(e) => setEvaluationPeriodStatus(e.target.value as PeriodStatus)}
+                  onChange={(e) => handleSetPeriodStatus(e.target.value as PeriodStatus)}
                   className="h-9 px-2.5 rounded border border-border-strong bg-surface text-label-sm"
                 >
                   <option value="OPEN">Status: Open</option>
@@ -269,7 +326,7 @@ export default function EvaluationScoringGridPage() {
                           type="number"
                           min={activeModel.min}
                           max={activeModel.max}
-                          disabled={periodStatus === 'FINALIZED' || user.role === 'VIEWER'}
+                          disabled={periodStatus === 'FINALIZED' || !canEdit}
                           defaultValue={entry?.score ?? ''}
                           onBlur={(e) => {
                             if (e.target.value !== '') {
@@ -296,7 +353,7 @@ export default function EvaluationScoringGridPage() {
                       </div>
                       <input
                         type="text"
-                        disabled={periodStatus === 'FINALIZED' || user.role === 'VIEWER'}
+                        disabled={periodStatus === 'FINALIZED' || !canEdit}
                         defaultValue={entry?.remark ?? ''}
                         placeholder="Optional remark..."
                         onBlur={(e) => {
@@ -350,7 +407,7 @@ export default function EvaluationScoringGridPage() {
                 type="button"
                 disabled={reopenReason.trim().length < 5}
                 onClick={() => {
-                  setEvaluationPeriodStatus('OPEN', reopenReason);
+                  handleSetPeriodStatus('OPEN', reopenReason);
                   setReopenReason('');
                   setReopenModal(false);
                 }}

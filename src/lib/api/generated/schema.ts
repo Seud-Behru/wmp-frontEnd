@@ -61,6 +61,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/accept-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept an invitation, activate account, and issue session */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Invite acceptance payload */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["invitations.AcceptInviteInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["auth.AuthTokensResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Gone */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/forgot-password": {
         parameters: {
             query?: never;
@@ -99,6 +194,95 @@ export interface paths {
                 };
                 /** @description Bad Request */
                 400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change authenticated user's password
+         * @description Verifies the current password, applies the password policy, clears mustChangePassword, and revokes other refresh sessions. While mustChangePassword is true, only this endpoint, GET /me, and logout are allowed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Current and new password values */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["auth.ChangePasswordInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["auth.MessageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Password change is required */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -291,6 +475,15 @@ export interface paths {
                         "application/json": components["schemas"]["helpers.ProblemDetail"];
                     };
                 };
+                /** @description Password change is required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
                 /** @description Too Many Requests */
                 429: {
                     headers: {
@@ -318,8 +511,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Register a new user account
-         * @description Creates an INVITED user and emails a 6-digit verification OTP. Always returns a neutral 201 message so email existence is never disclosed.
+         * Public registration disabled (invitation required)
+         * @description Self-registration is disabled; new users must join via an administrator or department head invitation.
          */
         post: {
             parameters: {
@@ -328,42 +521,15 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Registration details */
-            requestBody: {
+            /** @description Unused */
+            requestBody?: {
                 content: {
                     "application/json": components["schemas"]["auth.RegisterInput"];
                 };
             };
             responses: {
-                /** @description Created */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["auth.MessageResponse"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["helpers.ProblemDetail"];
-                    };
-                };
-                /** @description Unprocessable Entity */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["helpers.ProblemDetail"];
-                    };
-                };
-                /** @description Too Many Requests */
-                429: {
+                /** @description Forbidden */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -804,6 +970,89 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/departments/{id}/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assign a department head
+         * @description Assigns an ACTIVE user as the department head.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Department UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Department head user */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["org.SetDepartmentHeadInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["org.Department"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/departments/{id}/members": {
@@ -1316,6 +1565,342 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List invitations (filtered by computed status) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description PENDING | ACCEPTED | EXPIRED | REVOKED */
+                    status?: string;
+                    /** @description Email search */
+                    q?: string;
+                    /** @description Page number */
+                    page?: number;
+                    /** @description Page size */
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["invitations.PagedInvitations"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Create and email an organization invitation */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Invitation details */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["invitations.CreateInvitationInput"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["invitations.Invitation"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a pending or expired invitation */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Invitation UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["invitations.Invitation"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend an invitation with a new token and expiry */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Invitation UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description New expiry timestamp */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["invitations.ResendInvitationInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["invitations.Invitation"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invitations/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Validate an invitation token */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Raw invitation token */
+                    token: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["invitations.ValidateInvitationResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Gone */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3800,6 +4385,89 @@ export interface paths {
         };
         trace?: never;
     };
+    "/teams/{id}/lead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Assign a team lead
+         * @description Assigns an ACTIVE member of the team's department as team lead.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Team UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Team lead user */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["org.SetTeamLeadInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["org.Team"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/teams/{id}/members": {
         parameters: {
             query?: never;
@@ -4450,7 +5118,67 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a work log (interns may only delete PENDING_REVIEW or REJECTED logs) */
+        delete: {
+            parameters: {
+                query: {
+                    /** @description Expected work log version */
+                    version: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Work Log UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "*/*": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         /** Update existing work log within edit window and open work period */
@@ -4482,6 +5210,219 @@ export interface paths {
                 };
             };
         };
+        trace?: never;
+    };
+    "/work-logs/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve an intern work log */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Work Log UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Optional review note and version */
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["worklogs.ApproveWorkLogInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["worklogs.WorkLog"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/work-logs/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject an intern work log (note required) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Work Log UUID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            /** @description Rejection note (required) and optional version */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["worklogs.RejectWorkLogInput"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["worklogs.WorkLog"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/work-logs/review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List intern work logs awaiting review (scoped by team/department/all) */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description PENDING_REVIEW | APPROVED | REJECTED (default PENDING_REVIEW) */
+                    status?: string;
+                    /** @description Filter by team UUID */
+                    teamId?: string;
+                    /** @description Filter by department UUID */
+                    departmentId?: string;
+                    /** @description Filter by intern user UUID */
+                    userId?: string;
+                    /** @description Start date (YYYY-MM-DD) */
+                    from?: string;
+                    /** @description End date (YYYY-MM-DD) */
+                    to?: string;
+                    /** @description Page number */
+                    page?: number;
+                    /** @description Items per page */
+                    pageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["worklogs.WorkLogsPage"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["helpers.ProblemDetail"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/work-periods": {
@@ -4624,6 +5565,11 @@ export interface components {
             tokenType?: string;
             user?: components["schemas"]["auth.UserProfile"];
         };
+        "auth.ChangePasswordInput": {
+            confirmPassword?: string;
+            currentPassword?: string;
+            newPassword?: string;
+        };
         "auth.ForgotPasswordInput": {
             email?: string;
         };
@@ -4652,6 +5598,7 @@ export interface components {
             emailVerifiedAt?: string;
             fullName?: string;
             id?: string;
+            mustChangePassword?: boolean;
             orgId?: string;
             status?: string;
         };
@@ -4698,10 +5645,12 @@ export interface components {
             parentId?: string;
         };
         "dashboards.DashboardTaskSummary": {
+            dueAt?: string;
             dueDate?: string;
             id?: string;
             key?: string;
             priority?: string;
+            startAt?: string;
             status?: string;
             title?: string;
         };
@@ -4716,6 +5665,8 @@ export interface components {
             title?: string;
         };
         "dashboards.PersonalDashboard": {
+            approvedHours?: number;
+            awaitingReviewHours?: number;
             dueSoonTasks?: components["schemas"]["dashboards.DashboardTaskSummary"][];
             kpis?: components["schemas"]["dashboards.PersonalKPIs"];
             missingLogDaysCount?: number;
@@ -4725,12 +5676,16 @@ export interface components {
             unreadNotificationsCount?: number;
         };
         "dashboards.PersonalKPIs": {
+            approvedHours?: number;
             assignedTasks?: number;
+            awaitingReviewHours?: number;
             blockedTasks?: number;
             completedTasks?: number;
             overdueTasks?: number;
         };
         "dashboards.ProjectKPIs": {
+            approvedHours?: number;
+            awaitingReviewHours?: number;
             blockedRatio?: number;
             blockedTasks?: number;
             completedTasks?: number;
@@ -4796,6 +5751,58 @@ export interface components {
             };
             valid?: boolean;
             warnings?: components["schemas"]["imports.ValidationIssue"][];
+        };
+        "invitations.AcceptInviteInput": {
+            confirmPassword?: string;
+            fullName?: string;
+            password?: string;
+            token?: string;
+        };
+        "invitations.CreateInvitationInput": {
+            departmentId?: string;
+            email?: string;
+            expiresAt?: string;
+            /**
+             * @description The invited system role. OWNER cannot be assigned through invitations.
+             * @enum {string}
+             */
+            role?: "ADMIN" | "MANAGER" | "DEPARTMENT_HEAD" | "TEAM_LEAD" | "TEAM_LEADER" | "MEMBER" | "EMPLOYEE" | "INTERN" | "GUEST" | "VIEWER";
+            teamId?: string;
+        };
+        "invitations.Invitation": {
+            acceptedAt?: string;
+            createdAt?: string;
+            departmentId?: string;
+            departmentName?: string;
+            email?: string;
+            expiresAt?: string;
+            id?: string;
+            invitedBy?: string;
+            orgId?: string;
+            revokedAt?: string;
+            /** @enum {string} */
+            role?: "ADMIN" | "MANAGER" | "DEPARTMENT_HEAD" | "TEAM_LEAD" | "TEAM_LEADER" | "MEMBER" | "EMPLOYEE" | "INTERN" | "GUEST" | "VIEWER";
+            status?: string;
+            teamId?: string;
+            teamName?: string;
+            updatedAt?: string;
+        };
+        "invitations.PagedInvitations": {
+            items?: components["schemas"]["invitations.Invitation"][];
+            page?: number;
+            pageSize?: number;
+            total?: number;
+        };
+        "invitations.ResendInvitationInput": {
+            expiresAt?: string;
+        };
+        "invitations.ValidateInvitationResponse": {
+            departmentName?: string;
+            email?: string;
+            expiresAt?: string;
+            /** @enum {string} */
+            role?: "ADMIN" | "MANAGER" | "DEPARTMENT_HEAD" | "TEAM_LEAD" | "TEAM_LEADER" | "MEMBER" | "EMPLOYEE" | "INTERN" | "GUEST" | "VIEWER";
+            teamName?: string;
         };
         "notifications.NotificationItem": {
             body?: string;
@@ -4871,6 +5878,7 @@ export interface components {
             archivedAt?: string;
             createdAt?: string;
             headId?: string;
+            headName?: string;
             id?: string;
             memberCount?: number;
             name?: string;
@@ -4936,6 +5944,12 @@ export interface components {
             pageSize?: number;
             total?: number;
         };
+        "org.SetDepartmentHeadInput": {
+            userId?: string;
+        };
+        "org.SetTeamLeadInput": {
+            userId?: string;
+        };
         "org.Team": {
             archivedAt?: string;
             createdAt?: string;
@@ -4943,6 +5957,7 @@ export interface components {
             description?: string;
             id?: string;
             leadId?: string;
+            leadName?: string;
             memberCount?: number;
             name?: string;
             orgId?: string;
@@ -5011,12 +6026,19 @@ export interface components {
         "penalties.CreatePolicyInput": {
             active?: boolean;
             amount?: number;
+            appliesTo?: string;
             appliesToId?: string;
-            appliesToType?: string;
+            /**
+             * @description Policy scope. Target fields depend on the selected scope.
+             * @enum {string}
+             */
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
             graceHours?: number;
             maxPenalty?: number;
             mode?: string;
             name?: string;
+            targetId?: string;
+            targetUserId?: string;
         };
         "penalties.MyPenaltiesPage": {
             items?: components["schemas"]["penalties.MyPenalty"][];
@@ -5050,7 +6072,11 @@ export interface components {
             active?: boolean;
             amount?: number;
             appliesToId?: string;
-            appliesToType?: string;
+            /**
+             * @description Policy scope. Target fields depend on the selected scope.
+             * @enum {string}
+             */
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
             createdAt?: string;
             graceHours?: number;
             id?: string;
@@ -5059,6 +6085,8 @@ export interface components {
             mode?: string;
             name?: string;
             orgId?: string;
+            targetName?: string;
+            targetUserId?: string;
             updatedAt?: string;
             version?: number;
         };
@@ -5096,12 +6124,19 @@ export interface components {
         "penalties.UpdatePolicyInput": {
             active?: boolean;
             amount?: number;
+            appliesTo?: string;
             appliesToId?: string;
-            appliesToType?: string;
+            /**
+             * @description Policy scope. Target fields depend on the selected scope.
+             * @enum {string}
+             */
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
             graceHours?: number;
             maxPenalty?: number;
             mode?: string;
             name?: string;
+            targetId?: string;
+            targetUserId?: string;
             version?: number;
         };
         "penalties.WaivePenaltyInput": {
@@ -5140,10 +6175,14 @@ export interface components {
             completionRule?: string;
             departmentId?: string;
             description?: string;
+            dueAt?: string;
+            /** @description Deprecated */
             endDate?: string;
             key?: string;
             name?: string;
             ownerId?: string;
+            startAt?: string;
+            /** @description Deprecated */
             startDate?: string;
             status?: string;
             teamId?: string;
@@ -5182,6 +6221,8 @@ export interface components {
             createdAt?: string;
             departmentId?: string;
             description?: string;
+            dueAt?: string;
+            /** @description Deprecated: read-only, use dueAt */
             endDate?: string;
             id?: string;
             key?: string;
@@ -5189,6 +6230,8 @@ export interface components {
             orgId?: string;
             ownerId?: string;
             percentComplete?: number;
+            startAt?: string;
+            /** @description Deprecated: read-only, use startAt */
             startDate?: string;
             status?: string;
             taskCount?: number;
@@ -5234,9 +6277,13 @@ export interface components {
             completionRule?: string;
             departmentId?: string;
             description?: string;
+            dueAt?: string;
+            /** @description Deprecated */
             endDate?: string;
             name?: string;
             ownerId?: string;
+            startAt?: string;
+            /** @description Deprecated */
             startDate?: string;
             status?: string;
             teamId?: string;
@@ -5261,6 +6308,7 @@ export interface components {
         "rbac.EffectivePermissions": {
             orgId?: string;
             permissions?: components["schemas"]["rbac.RolePermission"][];
+            role?: string;
             roles?: components["schemas"]["rbac.UserRoleAssignment"][];
             userId?: string;
         };
@@ -5338,12 +6386,14 @@ export interface components {
         "tasks.CreateTaskInput": {
             assign?: components["schemas"]["tasks.AssignTaskInput"];
             description?: string;
+            dueAt?: string;
             dueDate?: string;
             estimateHours?: number;
             milestoneId?: string;
             parentId?: string;
             priority?: string;
             projectId?: string;
+            startAt?: string;
             startDate?: string;
             status?: string;
             title?: string;
@@ -5356,6 +6406,7 @@ export interface components {
             createdBy?: string;
             depth?: number;
             description?: string;
+            dueAt?: string;
             dueDate?: string;
             estimateHours?: number;
             id?: string;
@@ -5371,6 +6422,7 @@ export interface components {
             projectKey?: string;
             seq?: number;
             sourceRefId?: string;
+            startAt?: string;
             startDate?: string;
             status?: string;
             title?: string;
@@ -5423,13 +6475,19 @@ export interface components {
         };
         "tasks.UpdateTaskInput": {
             description?: string;
+            dueAt?: string;
             dueDate?: string;
             estimateHours?: number;
             milestoneId?: string;
             priority?: string;
+            startAt?: string;
             startDate?: string;
             status?: string;
             title?: string;
+            version?: number;
+        };
+        "worklogs.ApproveWorkLogInput": {
+            note?: string;
             version?: number;
         };
         "worklogs.CreateTimeEntryInput": {
@@ -5466,6 +6524,10 @@ export interface components {
             taskId?: string;
             taskKey?: string;
             taskTitle?: string;
+        };
+        "worklogs.RejectWorkLogInput": {
+            note?: string;
+            version?: number;
         };
         "worklogs.TimeEntriesPage": {
             items?: components["schemas"]["worklogs.TimeEntry"][];
@@ -5509,6 +6571,7 @@ export interface components {
         };
         "worklogs.WorkLog": {
             activity?: string;
+            approvalStatus?: string;
             blockers?: string;
             createdAt?: string;
             hours?: number;
@@ -5517,6 +6580,9 @@ export interface components {
             /** @description YYYY-MM-DD */
             logDate?: string;
             orgId?: string;
+            reviewNote?: string;
+            reviewedAt?: string;
+            reviewedBy?: string;
             status?: string;
             taskId?: string;
             taskKey?: string;

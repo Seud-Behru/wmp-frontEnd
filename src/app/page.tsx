@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Legend, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { OverdueBadge, PriorityBadge, StatusBadge, TASK_STATUS_LABELS } from '@/components/ui/Badges';
@@ -23,12 +23,20 @@ import { dashboardsApi } from '@/lib/api/dashboards';
 import { resolveNotificationHref } from '@/lib/api/notifications';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
+import {
+  isTaskDueSoon,
+  isTaskDueToday,
+  isTaskOverdue,
+  tasksApi,
+  type ApiTask,
+} from '@/lib/api/tasks';
 import { worklogsApi } from '@/lib/api/worklogs';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canCreateTask as canCreateTaskPermission, requiresWorkLogApproval } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import {
   addDaysToIso,
   formatCalendarDate,
+  formatScheduleDateTimeAddis,
   formatTimestampAddis,
   getTodayAddisIso,
   getWeekStartMondayIso,
@@ -39,7 +47,7 @@ const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 export default function DashboardPage() {
   const authUser = useAuthSession((s) => s.user);
   const permissions = useAuthSession((s) => s.permissions);
-  const canCreateTask = hasPermission(permissions, 'tasks', 'create');
+  const canCreateTask = canCreateTaskPermission(permissions);
 
   const [logModalOpen, setLogModalOpen] = useState(false);
 
@@ -50,6 +58,12 @@ export default function DashboardPage() {
   const dashboardQuery = useQuery({
     queryKey: queryKeys.dashboardMe,
     queryFn: () => dashboardsApi.getMe(),
+    enabled: Boolean(authUser),
+  });
+
+  const myTasksAllQuery = useQuery({
+    queryKey: queryKeys.myTasks({ view: 'all', page: 1, pageSize: 100 }),
+    queryFn: () => tasksApi.listMyTasks({ view: 'all', page: 1, pageSize: 100 }),
     enabled: Boolean(authUser),
   });
 
@@ -69,30 +83,76 @@ export default function DashboardPage() {
     const logs = myLogsQuery.data?.items ?? [];
     return WEEKDAY_LABELS.map((day, idx) => {
       const targetIso = addDaysToIso(weekStart, idx);
-      const hrs = logs
-        .filter((l) => l.logDate?.slice(0, 10) === targetIso)
+      const dayLogs = logs.filter((l) => l.logDate?.slice(0, 10) === targetIso);
+      const approved = dayLogs
+        .filter((l) => (l.approvalStatus ?? 'APPROVED').toUpperCase() === 'APPROVED')
         .reduce((sum, l) => sum + (l.hours ?? 0), 0);
-      return { day, hours: Number(hrs.toFixed(2)) };
+      const awaitingReview = dayLogs
+        .filter((l) => (l.approvalStatus ?? '').toUpperCase() === 'PENDING_REVIEW')
+        .reduce((sum, l) => sum + (l.hours ?? 0), 0);
+      return {
+        day,
+        approved: Number(approved.toFixed(2)),
+        awaitingReview: Number(awaitingReview.toFixed(2)),
+      };
     });
   }, [myLogsQuery.data, weekStart]);
 
   const dashboard = dashboardQuery.data;
   const kpis = dashboard?.kpis;
-  const dueSoonTasks = useMemo(() => dashboard?.dueSoonTasks ?? [], [dashboard]);
-  const overdueTasks = useMemo(() => dashboard?.overdueTasks ?? [], [dashboard]);
-  const myTasks = useMemo(() => dashboard?.myTasks ?? [], [dashboard]);
+  const approvedHours = Number((dashboard?.approvedHours ?? kpis?.approvedHours ?? 0).toFixed(2));
+  const awaitingReviewHours = Number(
+    (dashboard?.awaitingReviewHours ?? kpis?.awaitingReviewHours ?? 0).toFixed(2)
+  );
+  const weeklyApprovedTotal = useMemo(
+    () => Number(weeklyChartData.reduce((sum, d) => sum + d.approved, 0).toFixed(2)),
+    [weeklyChartData]
+  );
+  const weeklyAwaitingTotal = useMemo(
+    () => Number(weeklyChartData.reduce((sum, d) => sum + d.awaitingReview, 0).toFixed(2)),
+    [weeklyChartData]
+  );
+  const requiresApproval = requiresWorkLogApproval(permissions);
+  const showAwaitingReview = requiresApproval || awaitingReviewHours > 0 || weeklyAwaitingTotal > 0;
   const recentNotifications = useMemo(() => dashboard?.recentNotifications ?? [], [dashboard]);
   const recentProjects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
 
+  const hasTaskList = Boolean(myTasksAllQuery.data?.items);
+  const activeMyTasks = useMemo<ApiTask[]>(() => {
+    if (myTasksAllQuery.data?.items) {
+      return myTasksAllQuery.data.items.filter((t) => !t.archivedAt);
+    }
+    return (dashboard?.myTasks ?? []) as ApiTask[];
+  }, [myTasksAllQuery.data, dashboard]);
+
+  const overdueTasks = useMemo(() => {
+    if (hasTaskList) {
+      return activeMyTasks.filter((t) => isTaskOverdue(t));
+    }
+    return ((dashboard?.overdueTasks ?? []) as ApiTask[]).filter((t) => isTaskOverdue(t));
+  }, [hasTaskList, activeMyTasks, dashboard]);
+
+  const dueSoonTasks = useMemo(() => {
+    if (hasTaskList) {
+      return activeMyTasks.filter((t) => !isTaskOverdue(t) && isTaskDueSoon(t));
+    }
+    return ((dashboard?.dueSoonTasks ?? []) as ApiTask[]).filter((t) => !isTaskOverdue(t) && isTaskDueSoon(t));
+  }, [hasTaskList, activeMyTasks, dashboard]);
+
+  const dueTodayTasks = useMemo(
+    () => activeMyTasks.filter((t) => !isTaskOverdue(t) && isTaskDueToday(t)),
+    [activeMyTasks]
+  );
+
   const focusTasks = useMemo(() => {
     const seen = new Set<string>();
-    const combined = [...overdueTasks, ...dueSoonTasks, ...myTasks].filter((t) => {
+    const combined = [...overdueTasks, ...dueTodayTasks, ...dueSoonTasks, ...activeMyTasks].filter((t) => {
       if (!t.id || seen.has(t.id) || t.status === 'DONE') return false;
       seen.add(t.id);
       return true;
     });
     return combined.slice(0, 5);
-  }, [overdueTasks, dueSoonTasks, myTasks]);
+  }, [overdueTasks, dueTodayTasks, dueSoonTasks, activeMyTasks]);
 
   const overdueIdSet = useMemo(
     () => new Set(overdueTasks.map((t) => t.id).filter((id): id is string => Boolean(id))),
@@ -165,7 +225,7 @@ export default function DashboardPage() {
               <div>
                 <span className="font-label text-label-md text-text-secondary block">My Tasks</span>
                 <span className="font-headline text-display-md text-on-surface tabular-nums mt-1 block">
-                  {kpis?.assignedTasks ?? myTasks.length}
+                  {kpis?.assignedTasks ?? activeMyTasks.length}
                 </span>
               </div>
               <div className="w-9 h-9 rounded bg-surface-subtle flex items-center justify-center text-text-secondary">
@@ -207,13 +267,47 @@ export default function DashboardPage() {
               <div>
                 <span className="font-label text-label-md text-text-secondary block">Overdue</span>
                 <span className="font-headline text-display-md text-danger tabular-nums mt-1 block">
-                  {kpis?.overdueTasks ?? overdueTasks.length}
+                  {hasTaskList ? overdueTasks.length : (kpis?.overdueTasks ?? overdueTasks.length)}
                 </span>
               </div>
               <div className="w-9 h-9 rounded bg-danger-tint flex items-center justify-center text-danger">
                 <AlertCircle className="w-4 h-4" />
               </div>
             </Link>
+          </section>
+
+          {/* Hours Summary */}
+          <section aria-label="Hours summary" className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+            <Link
+              href="/work-logs"
+              className="bg-surface border border-border hover:border-primary rounded-md px-gutter-md py-3 flex items-center justify-between transition-colors"
+            >
+              <div>
+                <span className="font-label text-label-md text-text-secondary block">Approved hours</span>
+                <span className="font-headline text-headline-lg text-on-surface tabular-nums mt-0.5 block">
+                  {approvedHours}h
+                </span>
+              </div>
+              <span className="font-label text-label-sm px-2.5 py-1 rounded-full bg-success-tint text-on-success-tint">
+                This week: {weeklyApprovedTotal}h
+              </span>
+            </Link>
+            {showAwaitingReview && (
+              <Link
+                href="/work-logs"
+                className="bg-surface border border-border hover:border-warning rounded-md px-gutter-md py-3 flex items-center justify-between transition-colors"
+              >
+                <div>
+                  <span className="font-label text-label-md text-text-secondary block">Awaiting review</span>
+                  <span className="font-headline text-headline-lg text-warning tabular-nums mt-0.5 block">
+                    {awaitingReviewHours}h
+                  </span>
+                </div>
+                <span className="font-label text-label-sm px-2.5 py-1 rounded-full bg-warning-tint text-on-warning-tint">
+                  This week: {weeklyAwaitingTotal}h
+                </span>
+              </Link>
+            )}
           </section>
 
           {/* Work Log Reminder Banner */}
@@ -250,7 +344,7 @@ export default function DashboardPage() {
               <section className="bg-surface border border-border rounded-md overflow-hidden">
                 <div className="px-gutter-md py-3 border-b border-border flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <h2 className="font-title text-title-md text-on-surface">Priority Focus</h2>
+                    <h2 className="font-title text-title-md text-on-surface">Today&apos;s Focus</h2>
                     <span className="font-label text-label-sm bg-surface-subtle text-text-secondary px-2 py-0.5 rounded-full tabular-nums">
                       {focusTasks.length} tasks
                     </span>
@@ -291,8 +385,8 @@ export default function DashboardPage() {
                               label={TASK_STATUS_LABELS[t.status ?? 'TODO'] ?? t.status}
                               category={t.status}
                             />
-                            <span className="font-body text-body-sm text-text-secondary tabular-nums w-24 text-right">
-                              {formatCalendarDate(t.dueDate)}
+                            <span className="font-body text-body-sm text-text-secondary tabular-nums whitespace-nowrap text-right">
+                              {formatScheduleDateTimeAddis(t.dueAt, t.dueDate)}
                             </span>
                             <Link
                               href={`/tasks/${t.id}`}
@@ -310,27 +404,50 @@ export default function DashboardPage() {
 
               {/* My Weekly Logged Hours Chart */}
               <section className="bg-surface border border-border rounded-md p-gutter-md">
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
                   <div>
                     <h2 className="font-title text-title-md text-on-surface">
-                      My Weekly Logged Hours ({formatCalendarDate(weekStart)} – {formatCalendarDate(weekEnd)})
+                      My Weekly Hours ({formatCalendarDate(weekStart)} – {formatCalendarDate(weekEnd)})
                     </h2>
                     <p className="font-body text-body-sm text-text-secondary">
-                      Monday–Friday logged hours against {weeklyCap}h weekly capacity
+                      Approved: <strong className="text-on-surface">{weeklyApprovedTotal}h</strong>
+                      {showAwaitingReview && (
+                        <>
+                          {' '}· Awaiting review:{' '}
+                          <strong className="text-warning">{weeklyAwaitingTotal}h</strong>
+                        </>
+                      )}{' '}
+                      (against {weeklyCap}h weekly capacity)
                     </p>
                   </div>
                   <Link href="/work-logs" className="font-label text-label-md text-primary hover:underline">
                     Open Work Logs
                   </Link>
                 </div>
-                <div className="h-52 w-full">
+                <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={weeklyChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#E7E9EE" vertical={false} />
                       <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#606775' }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 12, fill: '#606775' }} axisLine={false} tickLine={false} />
                       <Tooltip />
-                      <Bar dataKey="hours" name="Logged (h)" fill="#5146D8" radius={[4, 4, 0, 0]} />
+                      <Legend wrapperStyle={{ fontSize: '12px' }} />
+                      <Bar
+                        dataKey="approved"
+                        name="Approved (h)"
+                        stackId="hours"
+                        fill="#5146D8"
+                        radius={showAwaitingReview ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                      />
+                      {showAwaitingReview && (
+                        <Bar
+                          dataKey="awaitingReview"
+                          name="Awaiting review (h)"
+                          stackId="hours"
+                          fill="#D97706"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      )}
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

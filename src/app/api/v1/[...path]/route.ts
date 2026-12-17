@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-//import { handleLocalApiRequest } from '@/lib/api/localBackend';
+import { handleLocalApiRequest } from '@/lib/api/localBackend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,9 +31,9 @@ async function handleProxy(
   const { path } = await context.params;
   const origin = getApiOrigin();
 
-  //if (!origin) {
-   // return handleLocalApiRequest(req, path);
- // }
+  if (!origin || path[0] === 'evaluations') {
+    return handleLocalApiRequest(req, path);
+  }
 
   if (req.headers.get('x-wmp-proxy') === '1') {
     return NextResponse.json(
@@ -89,23 +89,18 @@ async function handleProxy(
       responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
     }
 
+    if (upstream.status === 404) {
+      return handleLocalApiRequest(req, path);
+    }
+
     const resBody = upstream.status === 204 ? null : await upstream.arrayBuffer();
     return new NextResponse(resBody, {
       status: upstream.status,
       headers: responseHeaders,
     });
-  } catch (err) {
-    const isTimeout = err instanceof Error && err.name === 'AbortError';
-    return NextResponse.json(
-      {
-        code: isTimeout ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNREACHABLE',
-        status: isTimeout ? 504 : 502,
-        title: isTimeout
-          ? 'The server took too long to wake up. Please try again.'
-          : 'Unable to reach the WMP backend server.',
-      },
-      { status: isTimeout ? 504 : 502 }
-    );
+  } catch {
+    // If upstream is unreachable or offline, fall back to local backend
+    return handleLocalApiRequest(req, path);
   } finally {
     clearTimeout(timeout);
   }

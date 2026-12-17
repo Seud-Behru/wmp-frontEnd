@@ -60,6 +60,27 @@ export function applyApiFieldErrors<T extends string>(
 const REQUEST_TIMEOUT_MS = 60_000;
 const COLD_START_DELAY_MS = 3_000;
 const GET_RETRY_DELAYS_MS = [500, 1_500];
+const DEFAULT_PUBLIC_API_ORIGIN = '';
+
+function getClientApiOrigin(): string {
+  if (process.env.NEXT_PUBLIC_USE_EXTERNAL_BACKEND !== 'true') {
+    return DEFAULT_PUBLIC_API_ORIGIN;
+  }
+  const configured = process.env.NEXT_PUBLIC_API_ORIGIN;
+  const origin = configured !== undefined ? configured : DEFAULT_PUBLIC_API_ORIGIN;
+  return origin.trim().replace(/\/+$/, '');
+}
+
+function buildApiUrl(path: string): { url: string; credentials: RequestCredentials } {
+  const normalizedPath = path.startsWith('/api/v1')
+    ? path
+    : `/api/v1${path.startsWith('/') ? path : `/${path}`}`;
+  const origin = getClientApiOrigin();
+  if (!origin) {
+    return { url: normalizedPath, credentials: 'same-origin' };
+  }
+  return { url: `${origin}${normalizedPath}`, credentials: 'include' };
+}
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
@@ -143,9 +164,10 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const res = await fetch('/api/v1/auth/refresh', {
+      const refreshTarget = buildApiUrl('/auth/refresh');
+      const res = await fetch(refreshTarget.url, {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: refreshTarget.credentials,
         headers: {
           Accept: 'application/json',
           'X-Request-Id': createRequestId(),
@@ -154,6 +176,12 @@ export async function refreshAccessTokenSingleFlight(): Promise<string | null> {
       });
 
       if (!res.ok) {
+        if (res.status === 403) {
+          const problemBody = (await parseJsonSafe(res)) as { code?: string } | null;
+          if (problemBody?.code === 'PASSWORD_CHANGE_REQUIRED') {
+            useAuthSession.getState().setMustChangePassword(true);
+          }
+        }
         return null;
       }
 
@@ -191,7 +219,7 @@ export async function apiRequest<T>(
   const method = (options.method ?? 'GET').toUpperCase() as NonNullable<ApiRequestOptions['method']>;
   const isSafeGet = method === 'GET';
   const maxRetries = isSafeGet ? GET_RETRY_DELAYS_MS.length : 0;
-  const url = path.startsWith('/api/v1') ? path : `/api/v1${path.startsWith('/') ? path : `/${path}`}`;
+  const { url, credentials } = buildApiUrl(path);
 
   let hasTriedRefresh = false;
 
@@ -228,7 +256,7 @@ export async function apiRequest<T>(
         method,
         headers,
         body: fetchBody,
-        credentials: 'same-origin',
+        credentials,
         signal: controller.signal,
       });
 
@@ -260,12 +288,16 @@ export async function apiRequest<T>(
       const parsed = await parseJsonSafe(res);
 
       if (!res.ok) {
+        const normalized = normalizeProblem(res.status, parsed);
+        if (normalized.status === 403 && normalized.code === 'PASSWORD_CHANGE_REQUIRED') {
+          useAuthSession.getState().setMustChangePassword(true);
+        }
         // Retry safe GET on transient 502/503/504 host wakeups
         if (isSafeGet && [502, 503, 504].includes(res.status) && attempt < maxRetries) {
           await sleep(GET_RETRY_DELAYS_MS[attempt]);
           continue;
         }
-        throw new ApiClientError(normalizeProblem(res.status, parsed));
+        throw new ApiClientError(normalized);
       }
 
       return parsed as T;

@@ -15,6 +15,7 @@ import { rolesApi, usersApi } from '@/lib/api/users';
 import { hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
+import { addisDateTimeToUtcIso, utcIsoToAddisDateTimeInputs } from '@/lib/utils/dates';
 
 function toInitials(name?: string): string {
   if (!name) return 'U';
@@ -37,6 +38,13 @@ export default function ProjectMembersSettingsPage() {
   const [visibility, setVisibility] = useState('TEAM');
   const [completionRule, setCompletionRule] = useState('ALL_ASSIGNEES_DONE');
   const [status, setStatus] = useState('ACTIVE');
+  const [startDate, setStartDate] = useState('');
+  const [startTime, setStartTime] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [startError, setStartError] = useState<string | null>(null);
+  const [dueError, setDueError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [newMemberId, setNewMemberId] = useState('');
   const [newRoleId, setNewRoleId] = useState('');
@@ -72,21 +80,45 @@ export default function ProjectMembersSettingsPage() {
       setVisibility(p.visibility ?? 'TEAM');
       setCompletionRule(p.completionRule ?? 'ALL_ASSIGNEES_DONE');
       setStatus(p.status ?? 'ACTIVE');
+      const hydratedStart = utcIsoToAddisDateTimeInputs(p.startAt, p.startDate, '09:00');
+      const hydratedEnd = utcIsoToAddisDateTimeInputs(p.dueAt, p.endDate, '17:00');
+      setStartDate(hydratedStart.date);
+      setStartTime(hydratedStart.time);
+      setEndDate(hydratedEnd.date);
+      setEndTime(hydratedEnd.time);
+      setStartError(null);
+      setDueError(null);
+      setSettingsError(null);
     }
   }, [projectQuery.data]);
 
   const updateProjectMutation = useMutation({
-    mutationFn: () =>
-      projectsApi.update(params.id, {
+    mutationFn: () => {
+      const startAt =
+        startDate && startTime
+          ? addisDateTimeToUtcIso(startDate, startTime) ?? undefined
+          : undefined;
+      const dueAt =
+        endDate && endTime
+          ? addisDateTimeToUtcIso(endDate, endTime) ?? undefined
+          : undefined;
+
+      return projectsApi.update(params.id, {
         name: name.trim(),
         description: description.trim() || undefined,
         visibility,
         completionRule,
         status,
+        startAt,
+        dueAt,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
         version: projectQuery.data?.version,
-      }),
+      });
+    },
     onSuccess: (updated) => {
       setConflictMsg(null);
+      setSettingsError(null);
       queryClient.setQueryData(queryKeys.project(params.id), updated);
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       pushToast({ kind: 'success', title: 'Project settings updated' });
@@ -96,7 +128,17 @@ export default function ProjectMembersSettingsPage() {
         setConflictMsg('This was changed by someone else. Reload?');
         return;
       }
-      pushToast({ kind: 'error', title: err instanceof ApiClientError ? err.title : 'Failed to update project' });
+      if (err instanceof ApiClientError && err.fieldErrors) {
+        if (err.fieldErrors.startAt || err.fieldErrors.startDate) {
+          setStartError(err.fieldErrors.startAt ?? err.fieldErrors.startDate ?? null);
+        }
+        if (err.fieldErrors.dueAt || err.fieldErrors.endDate) {
+          setDueError(err.fieldErrors.dueAt ?? err.fieldErrors.endDate ?? null);
+        }
+      }
+      const message = err instanceof ApiClientError ? err.title : 'Failed to update project';
+      setSettingsError(message);
+      pushToast({ kind: 'error', title: message });
     },
   });
 
@@ -286,6 +328,12 @@ export default function ProjectMembersSettingsPage() {
 
         <section className="lg:col-span-5 bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
           <h2 className="font-title text-title-md text-on-surface">Settings &amp; Visibility</h2>
+          {settingsError && (
+            <div role="alert" className="p-2.5 rounded border border-danger bg-danger-tint text-on-danger-tint font-label text-label-sm flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{settingsError}</span>
+            </div>
+          )}
           <div>
             <label className="block font-label text-label-md text-on-surface mb-1">Project Name</label>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} disabled={!canUpdateProject} className="w-full h-9 px-3 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle" />
@@ -293,6 +341,66 @@ export default function ProjectMembersSettingsPage() {
           <div>
             <label className="block font-label text-label-md text-on-surface mb-1">Description</label>
             <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!canUpdateProject} className="w-full p-2.5 rounded border border-border-strong bg-surface text-body-sm disabled:bg-surface-subtle" />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="settings-start-date" className="block font-label text-label-md text-on-surface mb-1">Start (EAT)</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  id="settings-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setStartError(null);
+                  }}
+                  disabled={!canUpdateProject}
+                  className="w-full h-9 px-2 rounded border border-border-strong bg-surface text-body-sm tabular-nums disabled:bg-surface-subtle"
+                />
+                <input
+                  id="settings-start-time"
+                  type="time"
+                  aria-label="Start time (EAT)"
+                  value={startTime}
+                  onChange={(e) => {
+                    setStartTime(e.target.value);
+                    setStartError(null);
+                  }}
+                  disabled={!canUpdateProject}
+                  className="w-full h-9 px-2 rounded border border-border-strong bg-surface text-body-sm tabular-nums disabled:bg-surface-subtle"
+                />
+              </div>
+              {startError && <p className="mt-1 text-label-sm text-danger">{startError}</p>}
+            </div>
+            <div>
+              <label htmlFor="settings-end-date" className="block font-label text-label-md text-on-surface mb-1">Deadline (EAT)</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  id="settings-end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setDueError(null);
+                  }}
+                  disabled={!canUpdateProject}
+                  className="w-full h-9 px-2 rounded border border-border-strong bg-surface text-body-sm tabular-nums disabled:bg-surface-subtle"
+                />
+                <input
+                  id="settings-end-time"
+                  type="time"
+                  aria-label="Deadline time (EAT)"
+                  value={endTime}
+                  onChange={(e) => {
+                    setEndTime(e.target.value);
+                    setDueError(null);
+                  }}
+                  disabled={!canUpdateProject}
+                  className="w-full h-9 px-2 rounded border border-border-strong bg-surface text-body-sm tabular-nums disabled:bg-surface-subtle"
+                />
+              </div>
+              {dueError && <p className="mt-1 text-label-sm text-danger">{dueError}</p>}
+            </div>
           </div>
           <div>
             <label className="block font-label text-label-md text-on-surface mb-1">Visibility</label>
@@ -334,7 +442,29 @@ export default function ProjectMembersSettingsPage() {
               <button
                 type="button"
                 disabled={updateProjectMutation.isPending}
-                onClick={() => updateProjectMutation.mutate()}
+                onClick={() => {
+                  setStartError(null);
+                  setDueError(null);
+                  setSettingsError(null);
+                  let invalid = false;
+                  if (Boolean(startDate) !== Boolean(startTime)) {
+                    setStartError('Provide both start date and start time.');
+                    invalid = true;
+                  }
+                  if (Boolean(endDate) !== Boolean(endTime)) {
+                    setDueError('Provide both deadline date and time.');
+                    invalid = true;
+                  }
+                  const startIso = startDate && startTime ? addisDateTimeToUtcIso(startDate, startTime) : null;
+                  const dueIso = endDate && endTime ? addisDateTimeToUtcIso(endDate, endTime) : null;
+                  if (startIso && dueIso && new Date(dueIso).getTime() <= new Date(startIso).getTime()) {
+                    setDueError('Deadline must be after start time.');
+                    invalid = true;
+                  }
+                  if (!invalid) {
+                    updateProjectMutation.mutate();
+                  }
+                }}
                 className="h-9 px-4 rounded bg-primary text-on-primary disabled:opacity-50 font-label text-label-md"
               >
                 {updateProjectMutation.isPending ? 'Saving...' : 'Save changes'}

@@ -3,6 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertCircle, CheckCircle2, Mail } from 'lucide-react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -51,6 +52,21 @@ export default function ForgotPasswordPage() {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-[440px] bg-surface border border-border rounded-lg p-gutter-xl flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <Image
+            src="/assets/logo/logo-nav_264725b3.png"
+            alt="Simba Tech"
+            width={130}
+            height={36}
+            unoptimized
+            className="h-8 w-auto object-contain"
+            priority
+          />
+          <span className="px-2 py-0.5 rounded bg-surface-subtle border border-border font-mono text-mono-sm text-text-secondary">
+            WMP
+          </span>
+        </div>
+
         <div>
           <h1 className="font-headline text-headline-lg text-on-surface">Forgot password</h1>
           <p className="font-body text-body-sm text-text-secondary mt-1">

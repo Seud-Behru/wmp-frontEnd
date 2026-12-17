@@ -2,7 +2,8 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, CheckCircle2, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Moon, ShieldCheck, Sun } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -189,14 +190,23 @@ export default function MyProfilePreferencesPage() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={toggleDarkMode}
-          className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center gap-2"
-        >
-          {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/change-password"
+            className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center gap-2"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span>Change password</span>
+          </Link>
+          <button
+            type="button"
+            onClick={toggleDarkMode}
+            className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-md inline-flex items-center gap-2"
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">

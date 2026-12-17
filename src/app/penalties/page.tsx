@@ -12,23 +12,19 @@ import { penaltiesApi, type ScoreAdjustment } from '@/lib/api/penalties';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usersApi } from '@/lib/api/users';
-import { hasAnyRole, hasPermission } from '@/lib/auth/permissions';
+import { canViewPenaltiesQueue } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
+import { ForbiddenState } from '@/components/feedback/ForbiddenState';
 
 export default function EvaluatorPenaltiesPage() {
   const queryClient = useQueryClient();
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canRead =
-    hasPermission(permissions, 'penalties', 'read') ||
-    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER', 'TEAM_LEAD']);
-  const canAct =
-    hasPermission(permissions, 'penalties', 'update') ||
-    hasPermission(permissions, 'penalties', 'apply') ||
-    hasAnyRole(permissions, ['OWNER', 'ADMIN', 'MANAGER', 'TEAM_LEAD']);
+  const canRead = canViewPenaltiesQueue(permissions);
+  const canAct = canViewPenaltiesQueue(permissions);
 
   // Keep confidential filter values in component state only (never in URL params)
   const [projectId, setProjectId] = useState('');
@@ -151,17 +147,11 @@ export default function EvaluatorPenaltiesPage() {
   if (permissions && !canRead) {
     return (
       <AppShell breadcrumb={['Penalties Review']}>
-        <EmptyState
+        <ForbiddenState
           title="Evaluator access required"
           description="Late-submission review records are confidential and restricted to authorized evaluators and managers."
-          action={
-            <Link
-              href="/my-penalties"
-              className="h-9 px-4 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center"
-            >
-              View My Penalties
-            </Link>
-          }
+          backHref="/my-penalties"
+          backLabel="View My Penalties"
         />
       </AppShell>
     );
