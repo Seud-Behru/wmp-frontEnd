@@ -8,6 +8,7 @@ import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { ApiClientError } from '@/lib/api/client';
 import {
+  NOTIFICATION_EVENT_TYPE_OPTIONS,
   type ApiNotificationPref,
   notificationsApi,
   resolveNotificationHref,
@@ -15,14 +16,6 @@ import {
 import { queryKeys } from '@/lib/api/queryKeys';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
-
-const EVENT_TYPE_OPTIONS = [
-  { value: 'TASK_ASSIGNED', label: 'Task Assigned' },
-  { value: 'TASK_OVERDUE', label: 'Task Overdue / Deadline' },
-  { value: 'WORKLOG_REMINDER', label: 'Missing Work Log Reminder' },
-  { value: 'COMMENT_MENTION', label: 'Comment & @Mention' },
-  { value: 'PENALTY_NOTICE', label: 'Late-Submission Penalty Notice' },
-] as const;
 
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
@@ -365,7 +358,7 @@ export default function NotificationsPage() {
                   onChange={(e) => setEventType(e.target.value)}
                   className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
                 >
-                  {EVENT_TYPE_OPTIONS.map((opt) => (
+                  {NOTIFICATION_EVENT_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>

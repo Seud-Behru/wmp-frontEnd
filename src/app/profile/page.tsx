@@ -9,6 +9,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
+import { TelegramNotificationsSettings } from '@/components/notifications/TelegramNotificationsSettings';
 import { AvatarCircle } from '@/components/ui/Badges';
 import { authApi } from '@/lib/api/auth';
 import { ApiClientError } from '@/lib/api/client';
@@ -361,6 +362,8 @@ export default function MyProfilePreferencesPage() {
           </section>
         </aside>
       </div>
+
+      <TelegramNotificationsSettings />
     </AppShell>
   );
 }

@@ -6,6 +6,14 @@ export type NotificationsPage = components['schemas']['notifications.Notificatio
 export type ApiNotificationPref = components['schemas']['notifications.NotificationPref'];
 export type UpsertPrefInput = components['schemas']['notifications.UpsertPrefInput'];
 
+export const NOTIFICATION_EVENT_TYPE_OPTIONS = [
+  { value: 'TASK_ASSIGNED', label: 'Task Assigned' },
+  { value: 'TASK_OVERDUE', label: 'Task Overdue / Deadline' },
+  { value: 'WORKLOG_REMINDER', label: 'Missing Work Log Reminder' },
+  { value: 'COMMENT_MENTION', label: 'Comment & @Mention' },
+  { value: 'PENALTY_NOTICE', label: 'Late-Submission Penalty Notice' },
+] as const;
+
 function toQuery(params: Record<string, string | number | boolean | undefined>): string {
   const sp = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
