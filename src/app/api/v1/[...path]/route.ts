@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { handleLocalApiRequest } from '@/lib/api/localBackend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,10 +7,8 @@ const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
 const PROXY_TIMEOUT_MS = 65_000;
 
 function getApiOrigin(): string {
-  if (process.env.WMP_USE_LOCAL_BACKEND === 'true') {
-    return '';
-  }
-  return (process.env.API_ORIGIN || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, '');
+  const configuredOrigin = (process.env.API_ORIGIN || '').trim().replace(/\/+$/, '');
+  return configuredOrigin || DEFAULT_API_ORIGIN;
 }
 
 function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {
@@ -30,10 +27,6 @@ async function handleProxy(
 ): Promise<NextResponse> {
   const { path } = await context.params;
   const origin = getApiOrigin();
-
-  if (!origin || path[0] === 'evaluations') {
-    return handleLocalApiRequest(req, path);
-  }
 
   if (req.headers.get('x-wmp-proxy') === '1') {
     return NextResponse.json(
@@ -94,9 +87,16 @@ async function handleProxy(
       status: upstream.status,
       headers: responseHeaders,
     });
-  } catch {
-    // If upstream is unreachable or offline, fall back to local backend
-    return handleLocalApiRequest(req, path);
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === 'AbortError';
+    return NextResponse.json(
+      {
+        code: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
+        status: 502,
+        title: timedOut ? 'The deployed API timed out.' : 'The deployed API is unavailable.',
+      },
+      { status: 502 }
+    );
   } finally {
     clearTimeout(timeout);
   }
