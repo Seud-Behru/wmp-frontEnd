@@ -89,10 +89,6 @@ async function handleProxy(
       responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
     }
 
-    if (upstream.status === 404) {
-      return handleLocalApiRequest(req, path);
-    }
-
     const resBody = upstream.status === 204 ? null : await upstream.arrayBuffer();
     return new NextResponse(resBody, {
       status: upstream.status,

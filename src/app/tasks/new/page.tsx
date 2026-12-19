@@ -22,7 +22,7 @@ import { ApiClientError, applyApiFieldErrors } from '@/lib/api/client';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { tasksApi } from '@/lib/api/tasks';
-import { canCreateProject, canCreateTask } from '@/lib/auth/permissions';
+import { canAssignOthers, canCreateProject, canCreateTask } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import {
@@ -141,10 +141,12 @@ function CreateTaskInner() {
   const searchParams = useSearchParams();
   const initialProjectId = searchParams.get('projectId') ?? '';
   const queryClient = useQueryClient();
+  const authUser = useAuthSession((s) => s.user);
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canCreate = canCreateTask(permissions);
+  const canAssign = canAssignOthers(permissions);
 
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects({ page: 1, pageSize: 100, status: 'ACTIVE' }),
@@ -183,7 +185,10 @@ function CreateTaskInner() {
       dueDate: defaultSchedule.due.date,
       dueTime: defaultSchedule.due.time,
       estimateHours: 8,
-      assignment: createDefaultAssignmentScopeValue(),
+      assignment: {
+        ...createDefaultAssignmentScopeValue(),
+        userIds: !canAssign && authUser?.id ? [authUser.id] : [],
+      },
     },
   });
 
@@ -239,7 +244,9 @@ function CreateTaskInner() {
           values.estimateHours !== undefined && !Number.isNaN(values.estimateHours) && values.estimateHours > 0
             ? values.estimateHours
             : undefined,
-        assign: toTaskAssignInput(values.assignment),
+        assign: canAssign
+          ? toTaskAssignInput(values.assignment)
+          : { mode: 'ONE', userId: authUser?.id, includeLateJoiners: false },
       });
     },
     onSuccess: (created) => {
@@ -434,22 +441,28 @@ function CreateTaskInner() {
           {/* Assignment */}
           <section className="flex flex-col gap-2">
             <h2 className="font-title text-title-md text-on-surface">Assignment</h2>
-            <Controller
-              name="assignment"
-              control={control}
-              render={({ field, fieldState }) => (
-                <AssignmentScopePicker
-                  ref={assignmentPickerRef}
-                  value={field.value}
-                  onChange={field.onChange}
-                  error={fieldState.error?.message}
-                  onClearError={() => clearErrors('assignment')}
-                  allowMultipleUsers
-                  resolveDepartmentMembers
-                  showLateJoinersOption
-                />
-              )}
-            />
+            {canAssign ? (
+              <Controller
+                name="assignment"
+                control={control}
+                render={({ field, fieldState }) => (
+                  <AssignmentScopePicker
+                    ref={assignmentPickerRef}
+                    value={field.value}
+                    onChange={field.onChange}
+                    error={fieldState.error?.message}
+                    onClearError={() => clearErrors('assignment')}
+                    allowMultipleUsers
+                    resolveDepartmentMembers
+                    showLateJoinersOption
+                  />
+                )}
+              />
+            ) : (
+              <p className="rounded border border-border bg-surface p-3 font-body text-body-sm text-text-secondary">
+                This task will be assigned to you. Only department heads and team leads can assign tasks to other members.
+              </p>
+            )}
           </section>
 
           {/* Scheduling & Organization */}

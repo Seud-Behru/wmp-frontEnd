@@ -9,7 +9,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { ApiClientError } from '@/lib/api/client';
 import { projectsApi } from '@/lib/api/projects';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canCreateProject, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatScheduleDateTimeAddis } from '@/lib/utils/dates';
@@ -19,7 +19,7 @@ export default function ProjectsListPage() {
   const permissions = useAuthSession((s) => s.permissions);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
-  const canCreate = hasPermission(permissions, 'projects', 'create');
+  const canCreate = canCreateProject(permissions);
   const canDelete = hasPermission(permissions, 'projects', 'delete') || hasPermission(permissions, 'projects', 'update');
 
   const [q, setQ] = useState('');

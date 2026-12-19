@@ -11,7 +11,7 @@ import { AvatarCircle } from '@/components/ui/Badges';
 import { ApiClientError } from '@/lib/api/client';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { rolesApi, usersApi, type UserRecord } from '@/lib/api/users';
-import { canManageInvitations, canManageRoles, canManageUsers } from '@/lib/auth/permissions';
+import { canCreateEmployees, canManageInvitations, canManageRoles, canManageUsers } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
@@ -30,7 +30,7 @@ export default function AdminUsersPage() {
   const canAccessUsers = canManageUsers(permissions);
   const canManageUsersState = canAccessUsers;
   const canManageRolesState = canManageRoles(permissions) || canAccessUsers;
-  const canInvite = canManageInvitations(permissions);
+  const canInvite = canCreateEmployees(permissions) && canManageInvitations(permissions);
 
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('');

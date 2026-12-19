@@ -148,7 +148,7 @@ describe('Invitations validation and password match suites', () => {
       expect(submitBtn).toBeDisabled();
     });
 
-    it('defaults role to EMPLOYEE, hides dept/team for ADMIN, requires team for TEAM_LEADER, and restricts DEPARTMENT_HEAD roles', async () => {
+    it('defaults role to EMPLOYEE, configures role scope fields, and prevents department heads from creating employees', async () => {
       const user = userEvent.setup();
       orgMocks.listDepartments.mockResolvedValue({
         items: [{ id: 'dept-1', name: 'Engineering' }],
@@ -180,7 +180,7 @@ describe('Invitations validation and password match suites', () => {
       expect(screen.getByLabelText(/^team \*/i)).toBeInTheDocument();
       unmount();
 
-      // Department head sees only Employee and Intern
+      // Department heads can read invitations but cannot create employees.
       useAuthSession.getState().setPermissions({
         userId: 'u-dh',
         orgId: 'org-1',
@@ -193,10 +193,9 @@ describe('Invitations validation and password match suites', () => {
       });
 
       renderWithQuery(<AdminInvitationsPage />);
-      const dhOptions = Array.from(
-        (screen.getByLabelText(/^role/i) as HTMLSelectElement).options
-      ).map((o) => o.value);
-      expect(dhOptions).toEqual(['EMPLOYEE', 'INTERN']);
+      expect(await screen.findByText('a@simbatech.et')).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^role/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /send invite/i })).not.toBeInTheDocument();
     });
   });
 

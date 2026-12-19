@@ -220,6 +220,7 @@ export default function TaskDetailsPage() {
       const activeIds = getActiveAssignees(task)
         .map((a) => a.userId)
         .filter((id): id is string => Boolean(id));
+      const cloneAssigneeIds = canAssign ? activeIds : authUser?.id ? [authUser.id] : [];
       return tasksApi.create({
         projectId: task.projectId,
         milestoneId: task.milestoneId || undefined,
@@ -233,9 +234,9 @@ export default function TaskDetailsPage() {
         dueDate: task.dueDate || undefined,
         estimateHours: task.estimateHours || undefined,
         assign:
-          activeIds.length > 0
-            ? { mode: 'SELECTED', userIds: activeIds, includeLateJoiners: false }
-            : task.sourceRefId && task.assignMode
+          cloneAssigneeIds.length > 0
+            ? { mode: 'SELECTED', userIds: cloneAssigneeIds, includeLateJoiners: false }
+            : canAssign && task.sourceRefId && task.assignMode
               ? {
                   mode: task.assignMode,
                   targetId: task.sourceRefId,

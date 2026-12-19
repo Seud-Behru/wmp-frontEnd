@@ -82,6 +82,10 @@ export function isOwnerOrAdmin(effective: EffectivePermissionsState | null): boo
   );
 }
 
+export function hasOwnerAdminRole(effective: EffectivePermissionsState | null): boolean {
+  return hasRole(effective, 'OWNER', 'ADMIN', 'ORG_ADMIN');
+}
+
 export function isDepartmentHeadScoped(effective: EffectivePermissionsState | null): boolean {
   if (!effective || isOwnerOrAdmin(effective)) return false;
   return (
@@ -142,7 +146,7 @@ export function canViewReports(effective: EffectivePermissionsState | null): boo
 }
 
 export function canCreateProject(effective: EffectivePermissionsState | null): boolean {
-  return hasPermission(effective, 'projects', 'create');
+  return hasOwnerAdminRole(effective);
 }
 
 export function canCreateTask(effective: EffectivePermissionsState | null): boolean {
@@ -150,10 +154,19 @@ export function canCreateTask(effective: EffectivePermissionsState | null): bool
 }
 
 export function canAssignOthers(effective: EffectivePermissionsState | null): boolean {
+  if (!canCreateTask(effective)) return false;
   return (
-    hasPermission(effective, 'tasks', 'create') ||
-    hasScopedPermission(effective, 'tasks', 'update', 'TEAM')
+    hasOwnerAdminRole(effective) ||
+    hasRole(effective, 'DEPARTMENT_HEAD', 'DEPT_HEAD', 'TEAM_LEAD', 'TEAM_LEADER')
   );
+}
+
+export function canCreateEmployees(effective: EffectivePermissionsState | null): boolean {
+  return hasOwnerAdminRole(effective);
+}
+
+export function canCreateDepartments(effective: EffectivePermissionsState | null): boolean {
+  return hasOwnerAdminRole(effective);
 }
 
 export function canBulkUpdateTasks(effective: EffectivePermissionsState | null): boolean {

@@ -913,6 +913,61 @@ function getEffectivePermissions(db: LocalDb, user: LocalUserRecord): Schema['rb
   };
 }
 
+function getUserRoleNames(db: LocalDb, user: LocalUserRecord): string[] {
+  const assignments = db.roleAssignments.filter((assignment) => assignment.userId === user.id);
+  return [
+    user.primaryRole,
+    ...assignments.flatMap((assignment) => {
+      const role = db.roles.find((candidate) => candidate.id === assignment.roleId);
+      return [assignment.roleName, role?.name];
+    }),
+  ]
+    .filter((name): name is string => Boolean(name))
+    .map((name) => name.trim().toUpperCase().replace(/[\s-]+/g, '_'));
+}
+
+function userHasRole(db: LocalDb, user: LocalUserRecord, ...roleNames: string[]): boolean {
+  const roles = new Set(getUserRoleNames(db, user));
+  return roleNames.some((roleName) => roles.has(roleName));
+}
+
+function isOwnerOrAdminUser(db: LocalDb, user: LocalUserRecord): boolean {
+  return userHasRole(db, user, 'OWNER', 'ADMIN', 'ORG_ADMIN');
+}
+
+function userHasPermission(
+  db: LocalDb,
+  user: LocalUserRecord,
+  resource: string,
+  action: string
+): boolean {
+  return (getEffectivePermissions(db, user).permissions ?? []).some(
+    (permission) =>
+      (permission.resource === '*' || permission.resource === resource) &&
+      (permission.action === '*' || permission.action === action)
+  );
+}
+
+function canAssignTasksToOthers(db: LocalDb, user: LocalUserRecord): boolean {
+  return (
+    isOwnerOrAdminUser(db, user) ||
+    (userHasPermission(db, user, 'tasks', 'create') &&
+      userHasRole(db, user, 'DEPARTMENT_HEAD', 'DEPT_HEAD', 'TEAM_LEAD', 'TEAM_LEADER'))
+  );
+}
+
+function canAccessProject(db: LocalDb, user: LocalUserRecord, project: ApiProject): boolean {
+  if (isOwnerOrAdminUser(db, user)) return true;
+  return (
+    project.ownerId === user.id ||
+    db.projectMembers.some(
+      (member) => member.projectId === project.id && member.userId === user.id
+    ) ||
+    Boolean(project.teamId && user.teamIds.includes(project.teamId)) ||
+    Boolean(project.departmentId && user.departmentId === project.departmentId)
+  );
+}
+
 function paginate<T>(items: T[], searchParams: URLSearchParams, defaultPageSize = 50) {
   const page = Math.max(1, Number(searchParams.get('page') || 1));
   const pageSize = Math.max(1, Math.min(200, Number(searchParams.get('pageSize') || defaultPageSize)));
@@ -1247,7 +1302,9 @@ export async function handleLocalApiRequest(
   // /dashboards/projects/:id
   if (seg[0] === 'dashboards' && seg[1] === 'projects' && seg[2] && method === 'GET') {
     const proj = db.projects.find((p) => p.id === seg[2]);
-    if (!proj) return problem(404, 'NOT_FOUND', 'Project not found.');
+    if (!proj || !canAccessProject(db, currentUser, proj)) {
+      return problem(404, 'NOT_FOUND', 'Project not found.');
+    }
     const pTasks = db.tasks.filter((t) => t.projectId === proj.id && !t.archivedAt);
     const total = pTasks.length;
     const completed = pTasks.filter((t) => t.status === 'DONE').length;
@@ -1418,6 +1475,9 @@ export async function handleLocalApiRequest(
         return NextResponse.json(paginate(sanitized, sp, 100));
       }
       if (method === 'POST') {
+        if (kind === 'departments' && !isOwnerOrAdminUser(db, currentUser)) {
+          return problem(403, 'FORBIDDEN', 'Only organization owners and admins can create departments.');
+        }
         const body = await readJsonBody<Record<string, string | undefined>>(req);
         const prefix = kind.slice(0, 4);
         const created = {
@@ -1543,7 +1603,9 @@ export async function handleLocalApiRequest(
     const q = (sp.get('q') ?? '').trim().toLowerCase();
     const status = sp.get('status') ?? '';
     const categoryId = sp.get('categoryId') ?? '';
-    let list = db.projects.filter((p) => !p.archivedAt);
+    let list = db.projects.filter(
+      (project) => !project.archivedAt && canAccessProject(db, currentUser, project)
+    );
     if (status) list = list.filter((p) => p.status === status);
     if (categoryId) list = list.filter((p) => p.categoryId === categoryId);
     if (q) {
@@ -1555,6 +1617,9 @@ export async function handleLocalApiRequest(
   }
 
   if (path === '/projects' && method === 'POST') {
+    if (!isOwnerOrAdminUser(db, currentUser)) {
+      return problem(403, 'FORBIDDEN', 'Only organization owners and admins can create projects.');
+    }
     const body = await readJsonBody<Schema['projects.CreateProjectInput']>(req);
     const key = (body.key ?? '').trim().toUpperCase();
     if (!key || !body.name?.trim()) {
@@ -1619,6 +1684,13 @@ export async function handleLocalApiRequest(
       }
     }
     return NextResponse.json(created, { status: 201 });
+  }
+
+  if (seg[0] === 'projects' && seg[1]) {
+    const project = db.projects.find((candidate) => candidate.id === seg[1]);
+    if (!project || !canAccessProject(db, currentUser, project)) {
+      return problem(404, 'NOT_FOUND', 'Project not found.');
+    }
   }
 
   if (seg[0] === 'projects' && seg[1] && seg.length === 2) {
@@ -1738,7 +1810,11 @@ export async function handleLocalApiRequest(
     const status = sp.get('status') ?? '';
     const priority = sp.get('priority') ?? '';
     const q = (sp.get('q') ?? '').trim().toLowerCase();
-    let list = db.tasks.filter((t) => !t.archivedAt);
+    let list = db.tasks.filter((task) => {
+      if (task.archivedAt) return false;
+      const project = db.projects.find((candidate) => candidate.id === task.projectId);
+      return Boolean(project && canAccessProject(db, currentUser, project));
+    });
     if (projectId) list = list.filter((t) => t.projectId === projectId);
     if (status) list = list.filter((t) => t.status === status);
     if (priority) list = list.filter((t) => t.priority === priority);
@@ -1789,22 +1865,38 @@ export async function handleLocalApiRequest(
 
   if (path === '/tasks' && method === 'POST') {
     const body = await readJsonBody<Schema['tasks.CreateTaskInput']>(req);
+    if (!userHasPermission(db, currentUser, 'tasks', 'create')) {
+      return problem(403, 'FORBIDDEN', 'You do not have permission to create tasks.');
+    }
     const project = db.projects.find((p) => p.id === body.projectId);
     if (!project) {
       return problem(422, 'VALIDATION_ERROR', 'Valid project is required.', {
         projectId: 'Select a valid project.',
       });
     }
+    if (!canAccessProject(db, currentUser, project)) {
+      return problem(404, 'NOT_FOUND', 'Project not found.');
+    }
     if (!body.title?.trim()) {
       return problem(422, 'VALIDATION_ERROR', 'Task title is required.', {
         title: 'Task title is required.',
       });
     }
+    const resolved = resolveAssignees(db, '', body.assign);
+    if (!canAssignTasksToOthers(db, currentUser)) {
+      const assignedToSelfOnly =
+        resolved.assignees.length === 1 && resolved.assignees[0].userId === currentUser.id;
+      if (!assignedToSelfOnly) {
+        return problem(403, 'FORBIDDEN', 'Only department heads and team leads can assign tasks to other members.');
+      }
+    }
     const id = nextId(db, 'task');
     const seq = db.nextSeqByProject[project.id!] ?? 1;
     db.nextSeqByProject[project.id!] = seq + 1;
     const key = `${project.key}-${String(seq).padStart(2, '0')}`;
-    const resolved = resolveAssignees(db, id, body.assign);
+    resolved.assignees.forEach((assignee) => {
+      assignee.taskId = id;
+    });
     const parent = body.parentId ? db.tasks.find((x) => x.id === body.parentId) : undefined;
     const created: ApiTask = {
       id,
@@ -1845,6 +1937,16 @@ export async function handleLocalApiRequest(
     });
     recomputeProjectStats(db, project.id);
     return NextResponse.json(created, { status: 201 });
+  }
+
+  if (seg[0] === 'tasks' && seg[1]) {
+    const task = db.tasks.find((candidate) => candidate.id === seg[1] && !candidate.archivedAt);
+    const project = task
+      ? db.projects.find((candidate) => candidate.id === task.projectId)
+      : undefined;
+    if (!task || !project || !canAccessProject(db, currentUser, project)) {
+      return problem(404, 'NOT_FOUND', 'Task not found.');
+    }
   }
 
   if (seg[0] === 'tasks' && seg[1] && seg.length === 2) {

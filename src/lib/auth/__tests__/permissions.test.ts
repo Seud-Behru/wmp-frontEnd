@@ -4,6 +4,8 @@ import {
   canAssignOthers,
   canAssignTeamLead,
   canBulkUpdateTasks,
+  canCreateDepartments,
+  canCreateEmployees,
   canCreateProject,
   canCreateTask,
   canImportData,
@@ -63,6 +65,25 @@ describe('Permissions helper functions and scope hierarchy', () => {
       { resource: 'work_logs', action: 'create', scope: 'OWN' },
       { resource: 'work_logs', action: 'read', scope: 'OWN' },
     ],
+  };
+
+  const memberWithTaskCreateState: EffectivePermissionsState = {
+    userId: 'u-member',
+    orgId: 'org-1',
+    role: 'Member',
+    roles: [{ roleName: 'MEMBER', scopeType: 'PROJECT', scopeId: 'project-1' }],
+    permissions: [
+      { resource: 'tasks', action: 'create', scope: 'PROJECT' },
+      { resource: 'tasks', action: 'read', scope: 'PROJECT' },
+    ],
+  };
+
+  const departmentHeadState: EffectivePermissionsState = {
+    userId: 'u-dept-head',
+    orgId: 'org-1',
+    role: 'Department Head',
+    roles: [{ roleName: 'DEPARTMENT_HEAD', scopeType: 'DEPARTMENT', scopeId: 'dept-1' }],
+    permissions: [{ resource: 'tasks', action: 'create', scope: 'DEPARTMENT' }],
   };
 
   describe('hasPermission', () => {
@@ -190,6 +211,8 @@ describe('Permissions helper functions and scope hierarchy', () => {
       expect(canReviewWorkLogs(adminState)).toBe(true);
       expect(canViewReports(adminState)).toBe(true);
       expect(canCreateProject(adminState)).toBe(true);
+      expect(canCreateEmployees(adminState)).toBe(true);
+      expect(canCreateDepartments(adminState)).toBe(true);
       expect(canCreateTask(adminState)).toBe(true);
       expect(canAssignOthers(adminState)).toBe(true);
       expect(canBulkUpdateTasks(adminState)).toBe(true);
@@ -212,6 +235,8 @@ describe('Permissions helper functions and scope hierarchy', () => {
       expect(canReviewWorkLogs(teamLeadState)).toBe(true);
       expect(canViewReports(teamLeadState)).toBe(true);
       expect(canCreateProject(teamLeadState)).toBe(false);
+      expect(canCreateEmployees(teamLeadState)).toBe(false);
+      expect(canCreateDepartments(teamLeadState)).toBe(false);
       expect(canCreateTask(teamLeadState)).toBe(true);
       expect(canAssignOthers(teamLeadState)).toBe(true);
       expect(canBulkUpdateTasks(teamLeadState)).toBe(true);
@@ -253,6 +278,29 @@ describe('Permissions helper functions and scope hierarchy', () => {
 
       // Intern logs require approval:
       expect(requiresWorkLogApproval(internState)).toBe(true);
+    });
+
+    it('allows members to create tasks only for themselves, and leaders to assign tasks to others', () => {
+      expect(canCreateTask(memberWithTaskCreateState)).toBe(true);
+      expect(canAssignOthers(memberWithTaskCreateState)).toBe(false);
+      expect(canAssignOthers(departmentHeadState)).toBe(true);
+      expect(canCreateEmployees(departmentHeadState)).toBe(false);
+      expect(canCreateDepartments(departmentHeadState)).toBe(false);
+    });
+
+    it('does not treat a manager role with broad permissions as an owner or admin', () => {
+      const managerState: EffectivePermissionsState = {
+        userId: 'u-manager',
+        orgId: 'org-1',
+        role: 'MANAGER',
+        roles: [{ roleName: 'MANAGER', scopeType: 'ORGANIZATION' }],
+        permissions: [{ resource: '*', action: '*', scope: 'ORGANIZATION' }],
+      };
+
+      expect(canCreateProject(managerState)).toBe(false);
+      expect(canCreateEmployees(managerState)).toBe(false);
+      expect(canCreateDepartments(managerState)).toBe(false);
+      expect(canAssignOthers(managerState)).toBe(false);
     });
   });
 });

@@ -32,7 +32,7 @@ import {
 } from '@/lib/api/invitations';
 import { orgApi } from '@/lib/api/org';
 import { queryKeys } from '@/lib/api/queryKeys';
-import { hasPermission, isOrgScopedInviter } from '@/lib/auth/permissions';
+import { canCreateEmployees, hasPermission, isOrgScopedInviter } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis, getDefaultInviteExpiryAddis } from '@/lib/utils/dates';
@@ -86,7 +86,7 @@ export default function AdminInvitationsPage() {
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canRead = hasPermission(permissions, 'invitations', 'read');
-  const canCreate = hasPermission(permissions, 'invitations', 'create');
+  const canCreate = canCreateEmployees(permissions) && hasPermission(permissions, 'invitations', 'create');
   const canUpdate = hasPermission(permissions, 'invitations', 'update');
   const canDelete = hasPermission(permissions, 'invitations', 'delete');
   const orgScoped = isOrgScopedInviter(permissions);

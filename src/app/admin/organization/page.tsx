@@ -11,7 +11,7 @@ import { ApiClientError } from '@/lib/api/client';
 import { orgApi, type Department, type OrgUnitKind, type Team } from '@/lib/api/org';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usersApi } from '@/lib/api/users';
-import { canAssignDepartmentHead, canAssignTeamLead, canManageOrganization, hasPermission } from '@/lib/auth/permissions';
+import { canAssignDepartmentHead, canAssignTeamLead, canCreateDepartments, canManageOrganization, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatCalendarDate } from '@/lib/utils/dates';
@@ -26,6 +26,7 @@ export default function AdminOrganizationPage() {
 
   const canAccessOrg = canManageOrganization(permissions);
   const canManageOrg = canAccessOrg;
+  const canCreateDept = canCreateDepartments(permissions);
   const canReadUsers = hasPermission(permissions, 'users', 'read');
   const canAssignHead = canAssignDepartmentHead(permissions);
 
@@ -160,6 +161,7 @@ export default function AdminOrganizationPage() {
     mutationFn: async () => {
       if (!createKind) return;
       if (createKind === 'departments') {
+        if (!canCreateDept) throw new Error('Only an owner or admin can create departments.');
         return orgApi.createDepartment({ name: formName.trim() });
       }
       if (createKind === 'teams') {
@@ -330,7 +332,7 @@ export default function AdminOrganizationPage() {
 
         {canManageOrg && (
           <div className="flex flex-wrap gap-1.5">
-            {(['departments', 'teams', 'groups', 'programs'] as OrgUnitKind[]).map((k) => (
+            {(['departments', 'teams', 'groups', 'programs'] as OrgUnitKind[]).filter((k) => k !== 'departments' || canCreateDept).map((k) => (
               <button
                 key={k}
                 type="button"

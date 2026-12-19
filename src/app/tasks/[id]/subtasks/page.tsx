@@ -16,7 +16,7 @@ import {
   isTaskOverdue,
   tasksApi,
 } from '@/lib/api/tasks';
-import { hasPermission } from '@/lib/auth/permissions';
+import { canAssignOthers, hasPermission } from '@/lib/auth/permissions';
 import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 
@@ -29,6 +29,7 @@ export default function SubtasksManagementPage() {
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const canCreate = hasPermission(permissions, 'tasks', 'create');
+  const canAssign = canAssignOthers(permissions);
 
   const parentQuery = useQuery({
     queryKey: queryKeys.task(taskId),
@@ -53,9 +54,11 @@ export default function SubtasksManagementPage() {
     mutationFn: () => {
       if (!parent?.projectId) throw new Error('Missing project');
       const targetTask = tasks.find((t) => t.id === targetParentId) ?? parent;
-      const activeIds = getActiveAssignees(targetTask)
+      const activeIds = canAssign
+        ? getActiveAssignees(targetTask)
         .map((a) => a.userId)
-        .filter((id): id is string => Boolean(id));
+        .filter((id): id is string => Boolean(id))
+        : [];
       const fallbackUserId = activeIds[0] ?? authUser?.id;
 
       return tasksApi.create({
