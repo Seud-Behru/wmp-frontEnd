@@ -6032,12 +6032,14 @@ export interface components {
              * @description Policy scope. Target fields depend on the selected scope.
              * @enum {string}
              */
-            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER" | "PROJECT" | "TASK" | "ACTIVITY";
             graceHours?: number;
             maxPenalty?: number;
             mode?: string;
             name?: string;
+            projectId?: string;
             targetId?: string;
+            taskId?: string;
             targetUserId?: string;
         };
         "penalties.MyPenaltiesPage": {
@@ -6076,7 +6078,7 @@ export interface components {
              * @description Policy scope. Target fields depend on the selected scope.
              * @enum {string}
              */
-            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER" | "PROJECT" | "TASK" | "ACTIVITY";
             createdAt?: string;
             graceHours?: number;
             id?: string;
@@ -6085,7 +6087,11 @@ export interface components {
             mode?: string;
             name?: string;
             orgId?: string;
+            projectId?: string;
+            projectName?: string;
             targetName?: string;
+            taskId?: string;
+            taskTitle?: string;
             targetUserId?: string;
             updatedAt?: string;
             version?: number;
@@ -6130,12 +6136,14 @@ export interface components {
              * @description Policy scope. Target fields depend on the selected scope.
              * @enum {string}
              */
-            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER";
+            appliesToType?: "ORG" | "DEPARTMENT" | "TEAM" | "USER" | "PROJECT" | "TASK" | "ACTIVITY";
             graceHours?: number;
             maxPenalty?: number;
             mode?: string;
             name?: string;
+            projectId?: string;
             targetId?: string;
+            taskId?: string;
             targetUserId?: string;
             version?: number;
         };

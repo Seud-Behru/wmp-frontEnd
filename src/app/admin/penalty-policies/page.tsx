@@ -17,6 +17,9 @@ import { AppShell } from '@/components/layout/AppShell';
 import { SearchableCombobox, type ComboboxOption } from '@/components/ui/SearchableCombobox';
 import { ApiClientError } from '@/lib/api/client';
 import { orgApi } from '@/lib/api/org';
+import { projectsApi } from '@/lib/api/projects';
+import { tasksApi } from '@/lib/api/tasks';
+import { worklogsApi } from '@/lib/api/worklogs';
 import { penaltiesApi, type PenaltyPolicy } from '@/lib/api/penalties';
 import { queryKeys } from '@/lib/api/queryKeys';
 import { usersApi } from '@/lib/api/users';
@@ -29,7 +32,8 @@ import { useAuthSession } from '@/lib/auth/tokenStore';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
 
-type PolicyScopeType = 'ORG' | 'DEPARTMENT' | 'TEAM' | 'USER';
+type PolicyScopeType = 'ORG' | 'DEPARTMENT' | 'TEAM' | 'USER' | 'PROJECT' | 'TASK' | 'ACTIVITY';
+type PersonTargetScope = 'ALL' | 'PROJECT' | 'TASK';
 
 interface PolicyFieldErrors {
   name?: string;
@@ -37,18 +41,30 @@ interface PolicyFieldErrors {
   graceHours?: string;
   maxPenalty?: string;
   appliesToId?: string;
+  personProjectId?: string;
+  personTaskId?: string;
 }
 
 const SCOPE_LABELS: Record<PolicyScopeType, string> = {
   ORG: 'Organization',
   DEPARTMENT: 'Department',
   TEAM: 'Team',
-  USER: 'Individual',
+  USER: 'Individual (Person)',
+  PROJECT: 'Project',
+  TASK: 'Task',
+  ACTIVITY: 'Activity',
 };
 
 function normalizeScopeType(raw?: string): PolicyScopeType {
   const upper = (raw ?? 'ORG').toUpperCase();
-  if (upper === 'DEPARTMENT' || upper === 'TEAM' || upper === 'USER') {
+  if (
+    upper === 'DEPARTMENT' ||
+    upper === 'TEAM' ||
+    upper === 'USER' ||
+    upper === 'PROJECT' ||
+    upper === 'TASK' ||
+    upper === 'ACTIVITY'
+  ) {
     return upper;
   }
   return 'ORG';
@@ -61,6 +77,9 @@ function validatePolicyFields(values: {
   maxPenalty: string;
   appliesToType: PolicyScopeType;
   appliesToId: string;
+  personTargetScope: PersonTargetScope;
+  personProjectId: string;
+  personTaskId: string;
 }): PolicyFieldErrors {
   const errors: PolicyFieldErrors = {};
 
@@ -92,8 +111,23 @@ function validatePolicyFields(values: {
       errors.appliesToId = 'Select a department.';
     } else if (values.appliesToType === 'TEAM') {
       errors.appliesToId = 'Select a team.';
+    } else if (values.appliesToType === 'PROJECT') {
+      errors.appliesToId = 'Select a project.';
+    } else if (values.appliesToType === 'TASK') {
+      errors.appliesToId = 'Select a task.';
+    } else if (values.appliesToType === 'ACTIVITY') {
+      errors.appliesToId = 'Select an activity.';
     } else {
       errors.appliesToId = 'Select an individual.';
+    }
+  }
+
+  if (values.appliesToType === 'USER' && values.appliesToId.trim()) {
+    if (values.personTargetScope === 'PROJECT' && !values.personProjectId.trim()) {
+      errors.personProjectId = 'Select a project assigned to this person.';
+    }
+    if (values.personTargetScope === 'TASK' && !values.personTaskId.trim()) {
+      errors.personTaskId = 'Select a task assigned to this person.';
     }
   }
 
@@ -121,6 +155,11 @@ export default function AdminPenaltyPoliciesPage() {
   const [appliesToType, setAppliesToType] = useState<PolicyScopeType>('ORG');
   const [appliesToId, setAppliesToId] = useState('');
   const [selectedTargetName, setSelectedTargetName] = useState('');
+  const [personTargetScope, setPersonTargetScope] = useState<PersonTargetScope>('ALL');
+  const [personProjectId, setPersonProjectId] = useState('');
+  const [personProjectName, setPersonProjectName] = useState('');
+  const [personTaskId, setPersonTaskId] = useState('');
+  const [personTaskTitle, setPersonTaskTitle] = useState('');
   const [active, setActive] = useState(false);
 
   const [userSearch, setUserSearch] = useState('');
@@ -133,6 +172,8 @@ export default function AdminPenaltyPoliciesPage() {
     graceHours: false,
     maxPenalty: false,
     appliesToId: false,
+    personProjectId: false,
+    personTaskId: false,
   });
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [serverFieldErrors, setServerFieldErrors] = useState<PolicyFieldErrors>({});
@@ -144,6 +185,8 @@ export default function AdminPenaltyPoliciesPage() {
   const graceInputRef = useRef<HTMLInputElement | null>(null);
   const maxInputRef = useRef<HTMLInputElement | null>(null);
   const targetComboboxRef = useRef<HTMLInputElement | null>(null);
+  const personProjectComboboxRef = useRef<HTMLInputElement | null>(null);
+  const personTaskComboboxRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -286,6 +329,138 @@ export default function AdminPenaltyPoliciesPage() {
     retry: false,
   });
 
+  const hasSelectedPerson = appliesToType === 'USER' && Boolean(appliesToId.trim());
+
+  const projectsQuery = useQuery({
+    queryKey: queryKeys.projects({ page: 1, pageSize: 100 }),
+    queryFn: () => projectsApi.list({ page: 1, pageSize: 100 }),
+    enabled:
+      canManagePolicies &&
+      modalOpen &&
+      (appliesToType === 'PROJECT' || appliesToType === 'TASK' || hasSelectedPerson),
+    retry: false,
+  });
+
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks({ page: 1, pageSize: 100 }),
+    queryFn: () => tasksApi.list({ page: 1, pageSize: 100 }),
+    enabled:
+      canManagePolicies &&
+      modalOpen &&
+      (appliesToType === 'TASK' || hasSelectedPerson),
+    retry: false,
+  });
+
+  const activeProjects = useMemo(
+    () => (projectsQuery.data?.items ?? []).filter((p) => Boolean(p.id) && !p.archivedAt),
+    [projectsQuery.data]
+  );
+
+  const projectById = useMemo(() => {
+    const map = new Map<string, { name: string; key?: string }>();
+    for (const p of activeProjects) {
+      if (p.id) {
+        map.set(p.id, { name: p.name || 'Unnamed project', key: p.key });
+      }
+    }
+    return map;
+  }, [activeProjects]);
+
+  const activeProjectIdsKey = useMemo(
+    () => activeProjects.map((p) => p.id!).join(','),
+    [activeProjects]
+  );
+
+  const personProjectMembershipsQuery = useQuery({
+    queryKey: ['penalty-policies', 'person-projects', appliesToId, activeProjectIdsKey],
+    queryFn: async () => {
+      const results = await Promise.all(
+        activeProjects.map(async (p) => {
+          try {
+            const page = await projectsApi.listMembers(p.id!);
+            const isMember = (page.items ?? []).some((m) => m.userId === appliesToId);
+            return isMember ? p.id! : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      return results.filter((id): id is string => Boolean(id));
+    },
+    enabled: canManagePolicies && modalOpen && hasSelectedPerson && activeProjects.length > 0,
+    retry: false,
+  });
+
+  const assignedTasksForPerson = useMemo(() => {
+    if (!hasSelectedPerson) return [];
+    return (tasksQuery.data?.items ?? []).filter(
+      (t) =>
+        Boolean(t.id) &&
+        !t.archivedAt &&
+        (t.assignees ?? []).some(
+          (a) => a.userId === appliesToId && !a.withdrawnAt && a.status !== 'WITHDRAWN'
+        )
+    );
+  }, [hasSelectedPerson, tasksQuery.data, appliesToId]);
+
+  const assignedProjectsForPerson = useMemo(() => {
+    if (!hasSelectedPerson) return [];
+    const memberSet = new Set(personProjectMembershipsQuery.data ?? []);
+    const taskProjectIds = new Set(
+      assignedTasksForPerson.map((t) => t.projectId).filter((id): id is string => Boolean(id))
+    );
+    return activeProjects.filter(
+      (p) =>
+        p.ownerId === appliesToId || memberSet.has(p.id!) || taskProjectIds.has(p.id!)
+    );
+  }, [hasSelectedPerson, activeProjects, personProjectMembershipsQuery.data, assignedTasksForPerson, appliesToId]);
+
+  const personProjectOptions = useMemo<ComboboxOption[]>(() => {
+    return assignedProjectsForPerson.map((p) => {
+      const taskCount = assignedTasksForPerson.filter((t) => t.projectId === p.id).length;
+      const roleNote =
+        p.ownerId === appliesToId
+          ? 'Project owner'
+          : taskCount > 0
+          ? `${taskCount} assigned task${taskCount === 1 ? '' : 's'}`
+          : 'Project member';
+      return {
+        id: p.id!,
+        label: p.name || 'Unnamed project',
+        secondaryText: p.key ? `Key: ${p.key}` : undefined,
+        metaText: roleNote,
+      };
+    });
+  }, [assignedProjectsForPerson, assignedTasksForPerson, appliesToId]);
+
+  const personTaskOptions = useMemo<ComboboxOption[]>(() => {
+    const filteredTasks =
+      personTargetScope === 'TASK' && personProjectId
+        ? assignedTasksForPerson.filter((t) => t.projectId === personProjectId)
+        : assignedTasksForPerson;
+
+    return filteredTasks.map((t) => {
+      const proj = t.projectId ? projectById.get(t.projectId) : undefined;
+      const projText = proj ? (proj.key ? `${proj.key} (${proj.name})` : proj.name) : undefined;
+      return {
+        id: t.id!,
+        label: t.title || 'Unnamed task',
+        secondaryText: [t.key, projText].filter(Boolean).join(' · ') || undefined,
+        metaText:
+          [t.status, t.dueDate ? `Due ${t.dueDate.slice(0, 10)}` : undefined]
+            .filter(Boolean)
+            .join(' · ') || undefined,
+      };
+    });
+  }, [assignedTasksForPerson, personTargetScope, personProjectId, projectById]);
+
+  const worklogsQuery = useQuery({
+    queryKey: ['worklogs', 'policy-target', { page: 1, pageSize: 100 }],
+    queryFn: () => worklogsApi.list({ page: 1, pageSize: 100 }),
+    enabled: canManagePolicies && modalOpen && appliesToType === 'ACTIVITY',
+    retry: false,
+  });
+
   const targetOptions = useMemo<ComboboxOption[]>(() => {
     if (appliesToType === 'DEPARTMENT') {
       return activeDepartments
@@ -321,6 +496,34 @@ export default function AdminPenaltyPoliciesPage() {
           };
         });
     }
+    if (appliesToType === 'PROJECT') {
+      return (projectsQuery.data?.items ?? [])
+        .filter((p) => Boolean(p.id))
+        .map((p) => ({
+          id: p.id!,
+          label: p.name || 'Unnamed project',
+          secondaryText: p.key ? `Key: ${p.key}` : undefined,
+        }));
+    }
+    if (appliesToType === 'TASK') {
+      return (tasksQuery.data?.items ?? [])
+        .filter((t) => Boolean(t.id))
+        .map((t) => ({
+          id: t.id!,
+          label: t.title || 'Unnamed task',
+          secondaryText: t.key ? `Key: ${t.key}` : undefined,
+        }));
+    }
+    if (appliesToType === 'ACTIVITY') {
+      return (worklogsQuery.data?.items ?? [])
+        .filter((w) => Boolean(w.id))
+        .map((w) => ({
+          id: w.id!,
+          label: w.activity || 'Work Log activity',
+          secondaryText: w.userName ? `${w.userName} · ${w.hours ?? 0}h` : undefined,
+          metaText: w.logDate,
+        }));
+    }
     return [];
   }, [
     appliesToType,
@@ -330,6 +533,9 @@ export default function AdminPenaltyPoliciesPage() {
     isDeptHeadOnly,
     deptMembersQuery.data,
     usersQuery.data,
+    projectsQuery.data,
+    tasksQuery.data,
+    worklogsQuery.data,
   ]);
 
   const targetPickerMeta = useMemo(() => {
@@ -367,11 +573,56 @@ export default function AdminPenaltyPoliciesPage() {
         emptyMessage: 'No teams yet',
       };
     }
+    if (appliesToType === 'PROJECT') {
+      return {
+        label: 'Project',
+        placeholder: 'Search projects...',
+        loading: projectsQuery.isLoading,
+        loadingMessage: 'Loading projects...',
+        error: projectsQuery.isError
+          ? projectsQuery.error instanceof ApiClientError
+            ? projectsQuery.error.title
+            : 'Could not load projects.'
+          : null,
+        onRetry: () => void projectsQuery.refetch(),
+        emptyMessage: 'No projects found',
+      };
+    }
+    if (appliesToType === 'TASK') {
+      return {
+        label: 'Task',
+        placeholder: 'Search tasks by title or key...',
+        loading: tasksQuery.isLoading,
+        loadingMessage: 'Loading tasks...',
+        error: tasksQuery.isError
+          ? tasksQuery.error instanceof ApiClientError
+            ? tasksQuery.error.title
+            : 'Could not load tasks.'
+          : null,
+        onRetry: () => void tasksQuery.refetch(),
+        emptyMessage: 'No tasks found',
+      };
+    }
+    if (appliesToType === 'ACTIVITY') {
+      return {
+        label: 'Activity',
+        placeholder: 'Search activities or work logs...',
+        loading: worklogsQuery.isLoading,
+        loadingMessage: 'Loading activities...',
+        error: worklogsQuery.isError
+          ? worklogsQuery.error instanceof ApiClientError
+            ? worklogsQuery.error.title
+            : 'Could not load activities.'
+          : null,
+        onRetry: () => void worklogsQuery.refetch(),
+        emptyMessage: 'No activities found',
+      };
+    }
     const loading = isDeptHeadOnly ? deptMembersQuery.isLoading : usersQuery.isLoading;
     const isErr = isDeptHeadOnly ? deptMembersQuery.isError : usersQuery.isError;
     const errObj = isDeptHeadOnly ? deptMembersQuery.error : usersQuery.error;
     return {
-      label: 'Individual',
+      label: 'Individual (Person)',
       placeholder: 'Search active users by name or email...',
       loading,
       loadingMessage: 'Loading active users...',
@@ -390,6 +641,9 @@ export default function AdminPenaltyPoliciesPage() {
     appliesToType,
     departmentsQuery,
     teamsQuery,
+    projectsQuery,
+    tasksQuery,
+    worklogsQuery,
     isDeptHeadOnly,
     deptMembersQuery,
     usersQuery,
@@ -402,6 +656,8 @@ export default function AdminPenaltyPoliciesPage() {
       graceHours: false,
       maxPenalty: false,
       appliesToId: false,
+      personProjectId: false,
+      personTaskId: false,
     });
     setSubmitAttempted(false);
     setServerFieldErrors({});
@@ -419,6 +675,11 @@ export default function AdminPenaltyPoliciesPage() {
     setAppliesToType(isDeptHeadOnly ? 'DEPARTMENT' : 'ORG');
     setAppliesToId('');
     setSelectedTargetName('');
+    setPersonTargetScope('ALL');
+    setPersonProjectId('');
+    setPersonProjectName('');
+    setPersonTaskId('');
+    setPersonTaskTitle('');
     setActive(false);
     setUserSearch('');
     setDebouncedUserSearch('');
@@ -430,6 +691,15 @@ export default function AdminPenaltyPoliciesPage() {
   const openEditModal = (policy: PenaltyPolicy) => {
     const scope = normalizeScopeType(policy.appliesToType);
     const targetId = scope === 'ORG' ? '' : policy.appliesToId ?? policy.targetUserId ?? '';
+    const initialPersonScope: PersonTargetScope =
+      scope === 'USER'
+        ? policy.taskId
+          ? 'TASK'
+          : policy.projectId
+          ? 'PROJECT'
+          : 'ALL'
+        : 'ALL';
+
     setEditing(policy);
     setName(policy.name ?? '');
     setMode(policy.mode ?? 'FLAT');
@@ -439,6 +709,11 @@ export default function AdminPenaltyPoliciesPage() {
     setAppliesToType(scope);
     setAppliesToId(targetId);
     setSelectedTargetName(scope === 'ORG' ? '' : policy.targetName ?? '');
+    setPersonTargetScope(initialPersonScope);
+    setPersonProjectId(scope === 'USER' ? policy.projectId ?? '' : '');
+    setPersonProjectName(scope === 'USER' ? policy.projectName ?? '' : '');
+    setPersonTaskId(scope === 'USER' ? policy.taskId ?? '' : '');
+    setPersonTaskTitle(scope === 'USER' ? policy.taskTitle ?? '' : '');
     setActive(Boolean(policy.active));
     setUserSearch('');
     setDebouncedUserSearch('');
@@ -451,10 +726,49 @@ export default function AdminPenaltyPoliciesPage() {
     setAppliesToType(nextScope);
     setAppliesToId('');
     setSelectedTargetName('');
+    setPersonTargetScope('ALL');
+    setPersonProjectId('');
+    setPersonProjectName('');
+    setPersonTaskId('');
+    setPersonTaskTitle('');
     setUserSearch('');
     setDebouncedUserSearch('');
-    setTouched((prev) => ({ ...prev, appliesToId: false }));
-    setServerFieldErrors((prev) => ({ ...prev, appliesToId: undefined }));
+    setTouched((prev) => ({
+      ...prev,
+      appliesToId: false,
+      personProjectId: false,
+      personTaskId: false,
+    }));
+    setServerFieldErrors((prev) => ({
+      ...prev,
+      appliesToId: undefined,
+      personProjectId: undefined,
+      personTaskId: undefined,
+    }));
+    setFormError(null);
+  };
+
+  const handlePersonTargetScopeChange = (nextPersonScope: PersonTargetScope) => {
+    setPersonTargetScope(nextPersonScope);
+    if (nextPersonScope === 'ALL') {
+      setPersonProjectId('');
+      setPersonProjectName('');
+      setPersonTaskId('');
+      setPersonTaskTitle('');
+    } else if (nextPersonScope === 'PROJECT') {
+      setPersonTaskId('');
+      setPersonTaskTitle('');
+    }
+    setTouched((prev) => ({
+      ...prev,
+      personProjectId: false,
+      personTaskId: false,
+    }));
+    setServerFieldErrors((prev) => ({
+      ...prev,
+      personProjectId: undefined,
+      personTaskId: undefined,
+    }));
     setFormError(null);
   };
 
@@ -467,8 +781,21 @@ export default function AdminPenaltyPoliciesPage() {
         maxPenalty,
         appliesToType,
         appliesToId,
+        personTargetScope,
+        personProjectId,
+        personTaskId,
       }),
-    [name, amount, graceHours, maxPenalty, appliesToType, appliesToId]
+    [
+      name,
+      amount,
+      graceHours,
+      maxPenalty,
+      appliesToType,
+      appliesToId,
+      personTargetScope,
+      personProjectId,
+      personTaskId,
+    ]
   );
 
   const isFormValid = Object.keys(clientValidationErrors).length === 0;
@@ -489,6 +816,14 @@ export default function AdminPenaltyPoliciesPage() {
     appliesToId:
       serverFieldErrors.appliesToId ??
       (touched.appliesToId || submitAttempted ? clientValidationErrors.appliesToId : undefined),
+    personProjectId:
+      serverFieldErrors.personProjectId ??
+      (touched.personProjectId || submitAttempted
+        ? clientValidationErrors.personProjectId
+        : undefined),
+    personTaskId:
+      serverFieldErrors.personTaskId ??
+      (touched.personTaskId || submitAttempted ? clientValidationErrors.personTaskId : undefined),
   };
 
   const focusField = (field?: keyof PolicyFieldErrors) => {
@@ -497,6 +832,8 @@ export default function AdminPenaltyPoliciesPage() {
     else if (field === 'graceHours') graceInputRef.current?.focus();
     else if (field === 'maxPenalty') maxInputRef.current?.focus();
     else if (field === 'appliesToId') targetComboboxRef.current?.focus();
+    else if (field === 'personProjectId') personProjectComboboxRef.current?.focus();
+    else if (field === 'personTaskId') personTaskComboboxRef.current?.focus();
   };
 
   const saveMutation = useMutation({
@@ -506,6 +843,25 @@ export default function AdminPenaltyPoliciesPage() {
       const parsedMax = maxPenalty.trim() ? Number(maxPenalty) : undefined;
       const targetId = appliesToType === 'ORG' ? undefined : appliesToId.trim() || undefined;
       const targetUserId = appliesToType === 'USER' ? targetId : undefined;
+
+      let projectId: string | undefined;
+      let taskId: string | undefined;
+
+      if (appliesToType === 'USER') {
+        if (personTargetScope === 'PROJECT') {
+          projectId = personProjectId.trim() || undefined;
+        } else if (personTargetScope === 'TASK') {
+          taskId = personTaskId.trim() || undefined;
+          const pickedTask = assignedTasksForPerson.find((t) => t.id === taskId);
+          projectId = pickedTask?.projectId || personProjectId.trim() || undefined;
+        }
+      } else if (appliesToType === 'PROJECT') {
+        projectId = targetId;
+      } else if (appliesToType === 'TASK') {
+        taskId = targetId;
+        const pickedTask = (tasksQuery.data?.items ?? []).find((t) => t.id === taskId);
+        projectId = pickedTask?.projectId || undefined;
+      }
 
       if (editing?.id) {
         return penaltiesApi.updatePolicy(editing.id, {
@@ -517,6 +873,8 @@ export default function AdminPenaltyPoliciesPage() {
           appliesToType,
           appliesToId: targetId,
           targetUserId,
+          projectId,
+          taskId,
           active,
           version: editing.version,
         });
@@ -530,6 +888,8 @@ export default function AdminPenaltyPoliciesPage() {
         appliesToType,
         appliesToId: targetId,
         targetUserId,
+        projectId,
+        taskId,
         active,
       });
     },
@@ -552,6 +912,8 @@ export default function AdminPenaltyPoliciesPage() {
           if (err.fieldErrors.amount) mapped.amount = err.fieldErrors.amount;
           if (err.fieldErrors.graceHours) mapped.graceHours = err.fieldErrors.graceHours;
           if (err.fieldErrors.maxPenalty) mapped.maxPenalty = err.fieldErrors.maxPenalty;
+          if (err.fieldErrors.projectId) mapped.personProjectId = err.fieldErrors.projectId;
+          if (err.fieldErrors.taskId) mapped.personTaskId = err.fieldErrors.taskId;
           const targetMsg =
             err.fieldErrors.appliesToId ??
             err.fieldErrors.targetUserId ??
@@ -560,9 +922,17 @@ export default function AdminPenaltyPoliciesPage() {
         }
         setServerFieldErrors(mapped);
         setFormError(err.title || 'Could not save penalty policy.');
-        const firstServerField = (['name', 'amount', 'graceHours', 'maxPenalty', 'appliesToId'] as const).find(
-          (k) => Boolean(mapped[k])
-        );
+        const firstServerField = (
+          [
+            'name',
+            'amount',
+            'graceHours',
+            'maxPenalty',
+            'appliesToId',
+            'personProjectId',
+            'personTaskId',
+          ] as const
+        ).find((k) => Boolean(mapped[k]));
         if (firstServerField) {
           focusField(firstServerField);
         }
@@ -576,12 +946,12 @@ export default function AdminPenaltyPoliciesPage() {
 
   const availableScopes: PolicyScopeType[] = useMemo(() => {
     if (!isDeptHeadOnly) {
-      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER'];
+      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER', 'PROJECT', 'TASK', 'ACTIVITY'];
     }
     if (editing && normalizeScopeType(editing.appliesToType) === 'ORG') {
-      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER'];
+      return ['ORG', 'DEPARTMENT', 'TEAM', 'USER', 'PROJECT', 'TASK', 'ACTIVITY'];
     }
-    return ['DEPARTMENT', 'TEAM', 'USER'];
+    return ['DEPARTMENT', 'TEAM', 'USER', 'PROJECT', 'TASK', 'ACTIVITY'];
   }, [isDeptHeadOnly, editing]);
 
   if (permissions && !canManagePolicies) {
@@ -603,9 +973,17 @@ export default function AdminPenaltyPoliciesPage() {
     setFormError(null);
     setConflictNotice(null);
 
-    const firstInvalid = (['name', 'amount', 'graceHours', 'maxPenalty', 'appliesToId'] as const).find(
-      (k) => Boolean(clientValidationErrors[k])
-    );
+    const firstInvalid = (
+      [
+        'name',
+        'amount',
+        'graceHours',
+        'maxPenalty',
+        'appliesToId',
+        'personProjectId',
+        'personTaskId',
+      ] as const
+    ).find((k) => Boolean(clientValidationErrors[k]));
     if (firstInvalid) {
       focusField(firstInvalid);
       return;
@@ -695,6 +1073,16 @@ export default function AdminPenaltyPoliciesPage() {
                     : targetName
                     ? `${scopeCode} · ${targetName}`
                     : scopeCode;
+                const subScopeLabel =
+                  scopeCode === 'USER'
+                    ? pol.taskTitle || pol.taskId
+                      ? `Task: ${pol.taskTitle ?? pol.taskId}${
+                          pol.projectName ? ` (${pol.projectName})` : ''
+                        }`
+                      : pol.projectName || pol.projectId
+                      ? `Project: ${pol.projectName ?? pol.projectId}`
+                      : null
+                    : null;
 
                 return (
                   <tr key={pol.id} className="hover:bg-surface-subtle/50">
@@ -711,7 +1099,10 @@ export default function AdminPenaltyPoliciesPage() {
                     </td>
                     <td className="px-3 py-3 font-mono text-mono-sm tabular-nums">{pol.graceHours ?? 0}h</td>
                     <td className="px-3 py-3 font-label text-label-sm text-text-secondary">
-                      {scopeDisplay}
+                      <div>{scopeDisplay}</div>
+                      {subScopeLabel && (
+                        <div className="text-label-sm text-primary mt-0.5">{subScopeLabel}</div>
+                      )}
                     </td>
                     <td className="px-3 py-3">
                       {pol.active ? (
@@ -971,14 +1362,186 @@ export default function AdminPenaltyPoliciesPage() {
                   filterLocally={!(appliesToType === 'USER' && useServerUserSearch)}
                   onBlur={() => setTouched((p) => ({ ...p, appliesToId: true }))}
                   onChange={(nextId, opt) => {
+                    const changedUser = nextId !== appliesToId;
                     setAppliesToId(nextId);
                     setSelectedTargetName(opt?.label ?? '');
-                    setTouched((p) => ({ ...p, appliesToId: true }));
-                    setServerFieldErrors((p) => ({ ...p, appliesToId: undefined }));
+                    if (appliesToType === 'USER' && changedUser) {
+                      setPersonTargetScope('ALL');
+                      setPersonProjectId('');
+                      setPersonProjectName('');
+                      setPersonTaskId('');
+                      setPersonTaskTitle('');
+                      setTouched((p) => ({
+                        ...p,
+                        appliesToId: true,
+                        personProjectId: false,
+                        personTaskId: false,
+                      }));
+                      setServerFieldErrors((p) => ({
+                        ...p,
+                        appliesToId: undefined,
+                        personProjectId: undefined,
+                        personTaskId: undefined,
+                      }));
+                    } else {
+                      setTouched((p) => ({ ...p, appliesToId: true }));
+                      setServerFieldErrors((p) => ({ ...p, appliesToId: undefined }));
+                    }
                   }}
                 />
               )}
             </div>
+
+            {hasSelectedPerson && (
+              <div className="p-3 rounded border border-border bg-surface-subtle flex flex-col gap-3">
+                <div>
+                  <label
+                    htmlFor="pol-person-target-scope"
+                    className="block font-label text-label-sm text-on-surface mb-1"
+                  >
+                    Target Scope for {selectedTargetName || 'this individual'}
+                  </label>
+                  <p className="font-body text-body-sm text-text-secondary mb-2">
+                    Apply this penalty to all of their work, or restrict it to a specific project or task they are assigned to.
+                  </p>
+                  <select
+                    id="pol-person-target-scope"
+                    value={personTargetScope}
+                    onChange={(e) =>
+                      handlePersonTargetScopeChange(e.target.value as PersonTargetScope)
+                    }
+                    className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                  >
+                    <option value="ALL">All assigned projects &amp; tasks</option>
+                    <option value="PROJECT">Specific assigned project</option>
+                    <option value="TASK">Specific assigned task</option>
+                  </select>
+                </div>
+
+                {personTargetScope === 'PROJECT' && (
+                  <SearchableCombobox
+                    id="pol-person-project-combobox"
+                    inputRef={personProjectComboboxRef}
+                    label="Assigned Project"
+                    required
+                    allowClear
+                    placeholder="Search projects assigned to this person..."
+                    options={personProjectOptions}
+                    value={personProjectId}
+                    selectedLabel={personProjectName}
+                    loading={projectsQuery.isLoading || personProjectMembershipsQuery.isLoading || tasksQuery.isLoading}
+                    loadingMessage="Loading assigned projects..."
+                    error={
+                      projectsQuery.isError
+                        ? projectsQuery.error instanceof ApiClientError
+                          ? projectsQuery.error.title
+                          : 'Could not load projects.'
+                        : null
+                    }
+                    onRetry={() => {
+                      void projectsQuery.refetch();
+                      void tasksQuery.refetch();
+                      void personProjectMembershipsQuery.refetch();
+                    }}
+                    emptyMessage="No projects assigned to this person"
+                    validationError={visibleFieldErrors.personProjectId}
+                    onBlur={() => setTouched((p) => ({ ...p, personProjectId: true }))}
+                    onChange={(nextId, opt) => {
+                      setPersonProjectId(nextId);
+                      setPersonProjectName(opt?.label ?? '');
+                      setTouched((p) => ({ ...p, personProjectId: true }));
+                      setServerFieldErrors((p) => ({ ...p, personProjectId: undefined }));
+                    }}
+                  />
+                )}
+
+                {personTargetScope === 'TASK' && (
+                  <div className="flex flex-col gap-3">
+                    {assignedProjectsForPerson.length > 0 && (
+                      <div>
+                        <label
+                          htmlFor="pol-person-task-project-filter"
+                          className="block font-label text-label-sm text-on-surface mb-1"
+                        >
+                          Filter Tasks by Assigned Project (optional)
+                        </label>
+                        <select
+                          id="pol-person-task-project-filter"
+                          value={personProjectId}
+                          onChange={(e) => {
+                            const nextProjId = e.target.value;
+                            const proj = nextProjId ? projectById.get(nextProjId) : undefined;
+                            setPersonProjectId(nextProjId);
+                            setPersonProjectName(proj?.name ?? '');
+                            if (personTaskId) {
+                              const currentTask = assignedTasksForPerson.find(
+                                (t) => t.id === personTaskId
+                              );
+                              if (nextProjId && currentTask?.projectId !== nextProjId) {
+                                setPersonTaskId('');
+                                setPersonTaskTitle('');
+                              }
+                            }
+                          }}
+                          className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+                        >
+                          <option value="">All assigned projects</option>
+                          {assignedProjectsForPerson.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.key ? `${p.key} · ${p.name}` : p.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <SearchableCombobox
+                      id="pol-person-task-combobox"
+                      inputRef={personTaskComboboxRef}
+                      label="Assigned Task"
+                      required
+                      allowClear
+                      placeholder="Search tasks assigned to this person..."
+                      options={personTaskOptions}
+                      value={personTaskId}
+                      selectedLabel={personTaskTitle}
+                      loading={tasksQuery.isLoading || projectsQuery.isLoading}
+                      loadingMessage="Loading assigned tasks..."
+                      error={
+                        tasksQuery.isError
+                          ? tasksQuery.error instanceof ApiClientError
+                            ? tasksQuery.error.title
+                            : 'Could not load tasks.'
+                          : null
+                      }
+                      onRetry={() => void tasksQuery.refetch()}
+                      emptyMessage={
+                        personProjectId
+                          ? 'No tasks assigned to this person in the selected project'
+                          : 'No tasks assigned to this person'
+                      }
+                      validationError={visibleFieldErrors.personTaskId}
+                      onBlur={() => setTouched((p) => ({ ...p, personTaskId: true }))}
+                      onChange={(nextId, opt) => {
+                        setPersonTaskId(nextId);
+                        setPersonTaskTitle(opt?.label ?? '');
+                        if (nextId) {
+                          const pickedTask = assignedTasksForPerson.find((t) => t.id === nextId);
+                          if (pickedTask?.projectId) {
+                            setPersonProjectId(pickedTask.projectId);
+                            setPersonProjectName(
+                              projectById.get(pickedTask.projectId)?.name ?? ''
+                            );
+                          }
+                        }
+                        setTouched((p) => ({ ...p, personTaskId: true }));
+                        setServerFieldErrors((p) => ({ ...p, personTaskId: undefined }));
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="p-3 rounded border border-border bg-surface-subtle flex flex-col gap-1">
               <label className="inline-flex items-center gap-2 font-label text-label-md text-on-surface cursor-pointer">

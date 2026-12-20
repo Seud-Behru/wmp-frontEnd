@@ -969,6 +969,9 @@ definitions:
         - DEPARTMENT
         - TEAM
         - USER
+        - PROJECT
+        - TASK
+        - ACTIVITY
         type: string
       graceHours:
         type: integer
@@ -978,7 +981,11 @@ definitions:
         type: string
       name:
         type: string
+      projectId:
+        type: string
       targetId:
+        type: string
+      taskId:
         type: string
       targetUserId:
         type: string
@@ -1055,6 +1062,9 @@ definitions:
         - DEPARTMENT
         - TEAM
         - USER
+        - PROJECT
+        - TASK
+        - ACTIVITY
         type: string
       createdAt:
         type: string
@@ -1072,7 +1082,15 @@ definitions:
         type: string
       orgId:
         type: string
+      projectId:
+        type: string
+      projectName:
+        type: string
       targetName:
+        type: string
+      taskId:
+        type: string
+      taskTitle:
         type: string
       targetUserId:
         type: string
@@ -1160,6 +1178,9 @@ definitions:
         - DEPARTMENT
         - TEAM
         - USER
+        - PROJECT
+        - TASK
+        - ACTIVITY
         type: string
       graceHours:
         type: integer
@@ -1169,7 +1190,11 @@ definitions:
         type: string
       name:
         type: string
+      projectId:
+        type: string
       targetId:
+        type: string
+      taskId:
         type: string
       targetUserId:
         type: string

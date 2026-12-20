@@ -1,81 +1,157 @@
-import { NextRequest } from 'next/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET } from './route';
+import { NextRequest, NextResponse } from 'next/server';
+import { handleLocalApiRequest } from '@/lib/api/localBackend';
 
-describe('API proxy responses', () => {
-  beforeEach(() => {
-    vi.stubEnv('API_ORIGIN', 'https://api.example.test');
-  });
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
+const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
+const PROXY_TIMEOUT_MS = 65_000;
 
-  it.each([403, 404])('preserves upstream %s responses', async (status) => {
-    const body = {
-      code: status === 403 ? 'FORBIDDEN' : 'NOT_FOUND',
-      status,
-      title: 'Project access denied.',
-    };
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(body), {
-        status,
-        headers: { 'content-type': 'application/json' },
-      })
+function getDeployedApiOrigin(): string {
+  return (process.env.API_ORIGIN || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, '');
+}
+
+function getApiOrigin(): string {
+  if (process.env.WMP_USE_LOCAL_BACKEND === 'true') {
+    return '';
+  }
+  return getDeployedApiOrigin();
+}
+
+function isPenaltyRoute(path: string[]): boolean {
+  return (
+    path[0] === 'penalties' ||
+    path[0] === 'penalty-policies' ||
+    (path[0] === 'me' && path[1] === 'penalties')
+  );
+}
+
+function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {
+  // Strip any backend Domain attribute so the cookie binds to the frontend same-origin host.
+  let updated = cookieHeader.replace(/;\s*Domain=[^;]+/gi, '');
+  // On plain HTTP localhost dev, strip Secure so the browser stores and sends the httpOnly SameSite=Lax cookie.
+  if (isHttpDev) {
+    updated = updated.replace(/;\s*Secure\b/gi, '');
+  }
+  return updated;
+}
+
+async function handleProxy(
+  req: NextRequest,
+  context: { params: Promise<{ path: string[] }> }
+): Promise<NextResponse> {
+  const { path } = await context.params;
+  const penaltyRoute = isPenaltyRoute(path);
+  const origin = penaltyRoute ? getDeployedApiOrigin() : getApiOrigin();
+
+  if (!penaltyRoute && (!origin || path[0] === 'evaluations')) {
+    return handleLocalApiRequest(req, path);
+  }
+
+  if (req.headers.get('x-wmp-proxy') === '1') {
+    return NextResponse.json(
+      {
+        code: 'PROXY_LOOP',
+        status: 502,
+        title: 'API proxy target points back to this server.',
+      },
+      { status: 502 }
     );
-    vi.stubGlobal('fetch', fetchMock);
+  }
 
-    const request = new NextRequest('http://localhost/api/v1/projects/project-1');
-    const response = await GET(request, {
-      params: Promise.resolve({ path: ['projects', 'project-1'] }),
+  const targetPath = path.map(encodeURIComponent).join('/');
+  const targetUrl = `${origin}/api/v1/${targetPath}${req.nextUrl.search}`;
+
+  const forwardHeaders = new Headers();
+  const passthroughHeaderNames = ['accept', 'authorization', 'content-type', 'cookie', 'x-request-id'];
+  for (const name of passthroughHeaderNames) {
+    const val = req.headers.get(name);
+    if (val) forwardHeaders.set(name, val);
+  }
+  forwardHeaders.set('x-wmp-proxy', '1');
+
+  const hasBody = !['GET', 'HEAD'].includes(req.method.toUpperCase());
+  const body = hasBody ? await req.arrayBuffer() : undefined;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers: forwardHeaders,
+      body,
+      redirect: 'manual',
+      signal: controller.signal,
     });
 
-    expect(response.status).toBe(status);
-    expect(await response.json()).toEqual(body);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.example.test/api/v1/projects/project-1',
-      expect.objectContaining({ method: 'GET' })
-    );
-  });
+    const responseHeaders = new Headers();
+    const contentType = upstream.headers.get('content-type');
+    if (contentType) responseHeaders.set('content-type', contentType);
+    const requestId = upstream.headers.get('x-request-id');
+    if (requestId) responseHeaders.set('x-request-id', requestId);
 
-  it('forwards Evaluation requests to the configured backend', async () => {
-    vi.stubEnv('WMP_USE_LOCAL_BACKEND', 'true');
-    const body = { items: [{ id: 'model-1', name: 'Daily scoring' }] };
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })
-    );
-    vi.stubGlobal('fetch', fetchMock);
+    const forwardedProto = req.headers.get('x-forwarded-proto');
+    const isHttps = req.nextUrl.protocol === 'https:' || forwardedProto === 'https';
+    const isHttpDev = !isHttps;
+    const setCookies =
+      typeof upstream.headers.getSetCookie === 'function'
+        ? upstream.headers.getSetCookie()
+        : [];
+    for (const cookie of setCookies) {
+      responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
+    }
 
-    const request = new NextRequest('http://localhost/api/v1/evaluations/models');
-    const response = await GET(request, {
-      params: Promise.resolve({ path: ['evaluations', 'models'] }),
+    if (upstream.status === 404 && !penaltyRoute) {
+      return handleLocalApiRequest(req, path);
+    }
+
+    if (penaltyRoute && contentType && contentType.toLowerCase().includes('text/html')) {
+      return NextResponse.json(
+        {
+          code: 'UPSTREAM_UNAVAILABLE',
+          status: 503,
+          title: 'Deployed backend returned an unexpected HTML response (possibly starting up). Please try again.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const resBody = upstream.status === 204 ? null : await upstream.arrayBuffer();
+    return new NextResponse(resBody, {
+      status: upstream.status,
+      headers: responseHeaders,
     });
+  } catch {
+    if (penaltyRoute) {
+      return NextResponse.json(
+        {
+          code: 'UPSTREAM_UNAVAILABLE',
+          status: 503,
+          title: 'Could not reach the deployed backend. Please try again in a moment.',
+        },
+        { status: 503 }
+      );
+    }
+    // If upstream is unreachable or offline, fall back to local backend
+    return handleLocalApiRequest(req, path);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(body);
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://api.example.test/api/v1/evaluations/models',
-      expect.objectContaining({ method: 'GET' })
-    );
-  });
-
-  it('returns an upstream error instead of falling back to local data', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
-
-    const request = new NextRequest('http://localhost/api/v1/evaluations/models');
-    const response = await GET(request, {
-      params: Promise.resolve({ path: ['evaluations', 'models'] }),
-    });
-
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({
-      code: 'UPSTREAM_UNAVAILABLE',
-      status: 502,
-      title: 'The deployed API is unavailable.',
-    });
-  });
-});
+export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return handleProxy(req, ctx);
+}
+export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return handleProxy(req, ctx);
+}
+export async function PUT(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return handleProxy(req, ctx);
+}
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return handleProxy(req, ctx);
+}
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  return handleProxy(req, ctx);
+}

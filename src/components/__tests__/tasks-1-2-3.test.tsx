@@ -52,6 +52,31 @@ vi.mock('@/lib/api/users', () => ({
   usersApi: userMocks,
 }));
 
+const projectMocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  listMembers: vi.fn(),
+}));
+
+vi.mock('@/lib/api/projects', () => ({
+  projectsApi: projectMocks,
+}));
+
+const taskMocks = vi.hoisted(() => ({
+  list: vi.fn(),
+}));
+
+vi.mock('@/lib/api/tasks', () => ({
+  tasksApi: taskMocks,
+}));
+
+const worklogMocks = vi.hoisted(() => ({
+  list: vi.fn(),
+}));
+
+vi.mock('@/lib/api/worklogs', () => ({
+  worklogsApi: worklogMocks,
+}));
+
 const authMocks = vi.hoisted(() => ({
   login: vi.fn(),
   changePassword: vi.fn(),
@@ -91,6 +116,10 @@ describe('Tasks 1 and 3 behavioral checks', () => {
       roles: [{ roleName: 'OWNER', scopeType: 'ORGANIZATION' }],
       permissions: [{ resource: '*', action: '*', scope: 'ORGANIZATION' }],
     });
+    projectMocks.list.mockResolvedValue({ items: [], total: 0 });
+    projectMocks.listMembers.mockResolvedValue({ items: [], total: 0 });
+    taskMocks.list.mockResolvedValue({ items: [], total: 0 });
+    worklogMocks.list.mockResolvedValue({ items: [], total: 0 });
   });
 
   describe('Task 1: Penalty Policy modal pickers and Individual scope', () => {
@@ -152,7 +181,10 @@ describe('Tasks 1 and 3 behavioral checks', () => {
         'Organization',
         'Department',
         'Team',
-        'Individual',
+        'Individual (Person)',
+        'Project',
+        'Task',
+        'Activity',
       ]);
       expect(screen.queryByPlaceholderText('UUID')).not.toBeInTheDocument();
 
@@ -185,6 +217,104 @@ describe('Tasks 1 and 3 behavioral checks', () => {
             appliesToType: 'USER',
             appliesToId: 'user-abebe',
             targetUserId: 'user-abebe',
+          })
+        );
+      });
+    });
+
+    it('lets admin narrow an Individual policy to a project or task assigned to that person', async () => {
+      const user = userEvent.setup();
+      penaltyMocks.listPolicies.mockResolvedValue({ items: [], total: 0 });
+      userMocks.list.mockResolvedValue({
+        items: [
+          {
+            id: 'user-abebe',
+            fullName: 'Abebe Kebede',
+            email: 'abebe@simbatech.et',
+            jobTitle: 'Backend Engineer',
+            status: 'ACTIVE',
+          },
+        ],
+        total: 1,
+      });
+      projectMocks.list.mockResolvedValue({
+        items: [
+          { id: 'proj-erp', key: 'ERP', name: 'ERP Migration', ownerId: 'u-owner' },
+          { id: 'proj-other', key: 'OTH', name: 'Unassigned Project', ownerId: 'u-owner' },
+        ],
+        total: 2,
+      });
+      projectMocks.listMembers.mockImplementation(async (projectId: string) => ({
+        items: projectId === 'proj-erp' ? [{ userId: 'user-abebe' }] : [],
+        total: projectId === 'proj-erp' ? 1 : 0,
+      }));
+      taskMocks.list.mockResolvedValue({
+        items: [
+          {
+            id: 'task-db',
+            key: 'ERP-12',
+            title: 'Database Migration',
+            projectId: 'proj-erp',
+            status: 'IN_PROGRESS',
+            assignees: [{ userId: 'user-abebe', status: 'IN_PROGRESS' }],
+          },
+          {
+            id: 'task-other',
+            key: 'OTH-1',
+            title: 'Someone Else Task',
+            projectId: 'proj-other',
+            status: 'TODO',
+            assignees: [{ userId: 'u-owner', status: 'TODO' }],
+          },
+        ],
+        total: 2,
+      });
+      penaltyMocks.createPolicy.mockResolvedValue({
+        id: 'pp-3',
+        name: 'Task Penalty',
+        appliesToType: 'USER',
+        appliesToId: 'user-abebe',
+        targetUserId: 'user-abebe',
+        projectId: 'proj-erp',
+        taskId: 'task-db',
+      });
+
+      renderWithQuery(<AdminPenaltyPoliciesPage />);
+      await user.click(await screen.findByRole('button', { name: /create policy/i }));
+
+      await user.type(screen.getByLabelText(/policy name/i), 'ERP Task Penalty');
+      await user.selectOptions(screen.getByLabelText(/applies to/i), 'USER');
+
+      const indCombo = screen.getByRole('combobox', { name: /individual/i });
+      await user.click(indCombo);
+      await user.click(await screen.findByRole('option', { name: /abebe kebede/i }));
+
+      const personScopeSelect = await screen.findByLabelText(/target scope for/i);
+      await user.selectOptions(personScopeSelect, 'PROJECT');
+
+      const projCombo = screen.getByRole('combobox', { name: /assigned project/i });
+      await user.click(projCombo);
+      expect(await screen.findByRole('option', { name: /erp migration/i })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /unassigned project/i })).not.toBeInTheDocument();
+
+      await user.selectOptions(personScopeSelect, 'TASK');
+      const taskCombo = screen.getByRole('combobox', { name: /assigned task/i });
+      await user.click(taskCombo);
+      expect(await screen.findByRole('option', { name: /database migration/i })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /someone else task/i })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('option', { name: /database migration/i }));
+      await user.click(screen.getByRole('button', { name: /save policy/i }));
+
+      await waitFor(() => {
+        expect(penaltyMocks.createPolicy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'ERP Task Penalty',
+            appliesToType: 'USER',
+            appliesToId: 'user-abebe',
+            targetUserId: 'user-abebe',
+            projectId: 'proj-erp',
+            taskId: 'task-db',
           })
         );
       });
