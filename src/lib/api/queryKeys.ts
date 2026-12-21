@@ -34,6 +34,7 @@ export const queryKeys = {
   workPeriods: (params?: Record<string, unknown>) => ['work-periods', params ?? {}] as const,
   notifications: (params?: Record<string, unknown>) => ['me', 'notifications', params ?? {}] as const,
   notificationPrefs: ['me', 'notification-prefs'] as const,
+  telegram: ['me', 'telegram'] as const,
   dashboardMe: ['dashboards', 'me'] as const,
   myPenalties: (params?: Record<string, unknown>) => ['me', 'penalties', params ?? {}] as const,
   penalties: (params?: Record<string, unknown>) => ['penalties', params ?? {}] as const,
