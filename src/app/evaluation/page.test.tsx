@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EvaluationScoringGridPage from '@/app/evaluation/page';
 import EvaluationReportsPage from '@/app/evaluation/reports/page';
@@ -131,39 +130,15 @@ describe('Evaluation backend data', () => {
     });
   });
 
-  it('loads project members from the backend and scopes evaluation to a team or individual', async () => {
-    const user = userEvent.setup();
+  it('explains that scoring is unavailable without calling unsupported backend endpoints', () => {
     renderWithQuery(<EvaluationScoringGridPage />);
 
-    expect(await screen.findByRole('option', { name: 'Project: Render Project' })).toBeInTheDocument();
-    expect(await screen.findByText('Bini Member')).toBeInTheDocument();
-    expect(apiMocks.listProjects).toHaveBeenCalled();
-    expect(apiMocks.listTasks).toHaveBeenCalledWith({
-      projectId: 'render-project-42',
-      page: 1,
-      pageSize: 200,
-    });
-
-    await user.selectOptions(screen.getByLabelText('Evaluation scope'), 'TEAM');
-    await waitFor(() => {
-      expect(screen.getByText('Aster Member')).toBeInTheDocument();
-      expect(screen.queryByText('Bini Member')).not.toBeInTheDocument();
-    });
-
-    await user.selectOptions(screen.getByLabelText('Evaluation scope'), 'INDIVIDUAL');
-    await user.selectOptions(screen.getByLabelText('Evaluation individual'), 'member-2');
-    const scoreInput = await screen.findByLabelText('Score for Bini Member on RND-1');
-    await user.type(scoreInput, '7');
-    await user.tab();
-
-    await waitFor(() => {
-      expect(apiMocks.upsertScore).toHaveBeenCalledWith(expect.objectContaining({
-        taskId: 'task-1',
-        userId: 'member-2',
-        modelId: 'render-model',
-        score: 7,
-      }));
-    });
+    expect(screen.getByRole('heading', { name: 'Evaluation scoring is not available yet' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to work logs' })).toHaveAttribute('href', '/work-logs');
+    expect(apiMocks.getScores).not.toHaveBeenCalled();
+    expect(apiMocks.getPeriodStatus).not.toHaveBeenCalled();
+    expect(apiMocks.getModels).not.toHaveBeenCalled();
+    expect(apiMocks.upsertScore).not.toHaveBeenCalled();
   });
 
   it('renders skill analytics returned by the reports endpoint without seeded defaults', async () => {

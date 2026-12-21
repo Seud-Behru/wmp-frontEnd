@@ -18,11 +18,12 @@ function getApiOrigin(): string {
   return getDeployedApiOrigin();
 }
 
-function isPenaltyRoute(path: string[]): boolean {
+function isStrictBackendRoute(path: string[]): boolean {
   return (
     path[0] === 'penalties' ||
     path[0] === 'penalty-policies' ||
-    (path[0] === 'me' && path[1] === 'penalties')
+    (path[0] === 'me' && path[1] === 'penalties') ||
+    (path[0] === 'admin' && path[1] === 'integrations' && path[2] === 'telegram')
   );
 }
 
@@ -41,10 +42,10 @@ async function handleProxy(
   context: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
   const { path } = await context.params;
-  const penaltyRoute = isPenaltyRoute(path);
-  const origin = penaltyRoute ? getDeployedApiOrigin() : getApiOrigin();
+  const strictBackendRoute = isStrictBackendRoute(path);
+  const origin = strictBackendRoute ? getDeployedApiOrigin() : getApiOrigin();
 
-  if (!penaltyRoute && (!origin || path[0] === 'evaluations')) {
+  if (!strictBackendRoute && (!origin || path[0] === 'evaluations')) {
     return handleLocalApiRequest(req, path);
   }
 
@@ -102,11 +103,11 @@ async function handleProxy(
       responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
     }
 
-    if (upstream.status === 404 && !penaltyRoute) {
+    if (upstream.status === 404 && !strictBackendRoute) {
       return handleLocalApiRequest(req, path);
     }
 
-    if (penaltyRoute && contentType && contentType.toLowerCase().includes('text/html')) {
+    if (strictBackendRoute && contentType && contentType.toLowerCase().includes('text/html')) {
       return NextResponse.json(
         {
           code: 'UPSTREAM_UNAVAILABLE',
@@ -123,7 +124,7 @@ async function handleProxy(
       headers: responseHeaders,
     });
   } catch {
-    if (penaltyRoute) {
+    if (strictBackendRoute) {
       return NextResponse.json(
         {
           code: 'UPSTREAM_UNAVAILABLE',

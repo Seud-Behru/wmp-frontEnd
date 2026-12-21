@@ -82,10 +82,6 @@ export function isOwnerOrAdmin(effective: EffectivePermissionsState | null): boo
   );
 }
 
-export function hasOwnerAdminRole(effective: EffectivePermissionsState | null): boolean {
-  return hasRole(effective, 'OWNER', 'ADMIN', 'ORG_ADMIN');
-}
-
 export function isDepartmentHeadScoped(effective: EffectivePermissionsState | null): boolean {
   if (!effective || isOwnerOrAdmin(effective)) return false;
   return (
@@ -146,7 +142,7 @@ export function canViewReports(effective: EffectivePermissionsState | null): boo
 }
 
 export function canCreateProject(effective: EffectivePermissionsState | null): boolean {
-  return hasOwnerAdminRole(effective);
+  return hasPermission(effective, 'projects', 'create');
 }
 
 export function canCreateTask(effective: EffectivePermissionsState | null): boolean {
@@ -154,19 +150,10 @@ export function canCreateTask(effective: EffectivePermissionsState | null): bool
 }
 
 export function canAssignOthers(effective: EffectivePermissionsState | null): boolean {
-  if (!canCreateTask(effective)) return false;
   return (
-    hasOwnerAdminRole(effective) ||
-    hasRole(effective, 'DEPARTMENT_HEAD', 'DEPT_HEAD', 'TEAM_LEAD', 'TEAM_LEADER')
+    hasPermission(effective, 'tasks', 'create') ||
+    hasScopedPermission(effective, 'tasks', 'update', 'TEAM')
   );
-}
-
-export function canCreateEmployees(effective: EffectivePermissionsState | null): boolean {
-  return hasOwnerAdminRole(effective);
-}
-
-export function canCreateDepartments(effective: EffectivePermissionsState | null): boolean {
-  return hasOwnerAdminRole(effective);
 }
 
 export function canBulkUpdateTasks(effective: EffectivePermissionsState | null): boolean {
@@ -252,5 +239,13 @@ export function requiresWorkLogApproval(effective: EffectivePermissionsState | n
     hasPermission(effective, 'work_logs', 'create') &&
     !hasPermission(effective, 'tasks', 'create') &&
     !hasPermission(effective, 'reports', 'read')
+  );
+}
+
+export function canManageTelegram(effective: EffectivePermissionsState | null): boolean {
+  return (
+    isOwnerOrAdmin(effective) ||
+    hasScopedPermission(effective, 'integrations', 'update', 'ORGANIZATION') ||
+    hasScopedPermission(effective, 'settings', 'update', 'ORGANIZATION')
   );
 }

@@ -6,6 +6,7 @@ import {
   Award,
   BarChart2,
   Bell,
+  Bot,
   Building2,
   Calendar,
   CheckSquare,
@@ -52,6 +53,7 @@ import {
   canManageOrganization,
   canManagePenaltyPolicies,
   canManageRoles,
+  canManageTelegram,
   canManageUsers,
   canReviewWorkLogs,
   canViewAuditLogPermission,
@@ -142,6 +144,7 @@ export function AppShell({
   const canAdminRoles = canManageRoles(permissions);
   const canAdminCategories = canManageCategories(permissions);
   const canAdminPenaltyPolicies = canManagePenaltyPolicies(permissions);
+  const canAdminTelegram = canManageTelegram(permissions);
   const canAdminImport = canImportData(permissions);
   const canAdminAudit = canViewAuditLogPermission(permissions);
 
@@ -183,6 +186,7 @@ export function AppShell({
     { href: '/admin/roles', label: 'Roles & Permissions', icon: Shield, visible: canAdminRoles },
     { href: '/admin/categories', label: 'Project Categories', icon: FolderTree, visible: canAdminCategories },
     { href: '/admin/penalty-policies', label: 'Penalty Policies', icon: SlidersHorizontal, visible: canAdminPenaltyPolicies },
+    { href: '/admin/telegram', label: 'Telegram Config', icon: Bot, visible: canAdminTelegram },
     { href: '/admin/import', label: 'Data Import', icon: Upload, visible: canAdminImport },
     { href: '/admin/audit', label: 'Audit Log', icon: ShieldAlert, visible: canAdminAudit },
   ];
@@ -230,7 +234,7 @@ export function AppShell({
         <div className="h-14 px-gutter-md border-b border-border flex items-center justify-between shrink-0">
           <Link href="/" className="flex items-center gap-2 group">
             <Image
-              src="/assets/logo/logo-nav_264725b3.png"
+              src="/assets/aistudio/logo-nav_264725b3.png"
               alt="Simba Tech"
               width={130}
               height={38}

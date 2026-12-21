@@ -1,6 +1,7 @@
 'use client';
 
 import { Activity, Bot, CheckCircle2, Cpu, ShieldAlert } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AppShell } from '@/components/layout/AppShell';
@@ -67,13 +68,21 @@ export default function AdminIntegrationsAndHealthPage() {
             <p className="font-body text-body-sm text-text-secondary">
               {users.filter((u) => u.telegramLinked).length} linked users · 30 msg/min rate limit active.
             </p>
-            <button
-              type="button"
-              onClick={() => updateFeatureFlags({ telegramBotEnabled: !featureFlags.telegramBotEnabled })}
-              className="self-start h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm"
-            >
-              {featureFlags.telegramBotEnabled ? 'Disable Telegram Bot' : 'Enable Telegram Bot'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => updateFeatureFlags({ telegramBotEnabled: !featureFlags.telegramBotEnabled })}
+                className="h-9 px-3.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm"
+              >
+                {featureFlags.telegramBotEnabled ? 'Disable Telegram Bot' : 'Enable Telegram Bot'}
+              </button>
+              <Link
+                href="/admin/telegram"
+                className="h-9 px-3.5 rounded bg-primary text-on-primary font-label text-label-sm inline-flex items-center"
+              >
+                Configure Telegram Bot
+              </Link>
+            </div>
           </div>
 
           <div className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-3">
