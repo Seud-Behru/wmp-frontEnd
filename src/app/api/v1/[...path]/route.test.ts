@@ -22,7 +22,12 @@ function isStrictBackendRoute(path: string[]): boolean {
   return (
     path[0] === 'penalties' ||
     path[0] === 'penalty-policies' ||
-    (path[0] === 'me' && path[1] === 'penalties') ||
+    (path[0] === 'me' &&
+      (path[1] === 'penalties' ||
+        path[1] === 'notifications' ||
+        path[1] === 'notification-prefs' ||
+        path[1] === 'telegram')) ||
+    path[0] === 'telegram' ||
     (path[0] === 'admin' && path[1] === 'integrations' && path[2] === 'telegram')
   );
 }
@@ -64,7 +69,14 @@ async function handleProxy(
   const targetUrl = `${origin}/api/v1/${targetPath}${req.nextUrl.search}`;
 
   const forwardHeaders = new Headers();
-  const passthroughHeaderNames = ['accept', 'authorization', 'content-type', 'cookie', 'x-request-id'];
+  const passthroughHeaderNames = [
+    'accept',
+    'authorization',
+    'content-type',
+    'cookie',
+    'x-request-id',
+    'x-telegram-bot-api-secret-token',
+  ];
   for (const name of passthroughHeaderNames) {
     const val = req.headers.get(name);
     if (val) forwardHeaders.set(name, val);
