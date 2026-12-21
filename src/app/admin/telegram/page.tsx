@@ -45,6 +45,16 @@ interface TelegramFieldErrors {
   webhookUrl?: string;
 }
 
+const DEFAULT_TELEGRAM_WEBHOOK_URL = 'https://wmp-1.onrender.com/api/v1/telegram/webhook';
+
+function normalizeWebhookUrl(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || trimmed === '/api/v1/telegram/webhook') {
+    return DEFAULT_TELEGRAM_WEBHOOK_URL;
+  }
+  return trimmed;
+}
+
 function generateRandomSecret(): string {
   const bytes = new Uint8Array(24);
   if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
@@ -107,7 +117,7 @@ export default function AdminTelegramConfigPage() {
   const [showBotToken, setShowBotToken] = useState(false);
   const [webhookSecretInput, setWebhookSecretInput] = useState('');
   const [showWebhookSecret, setShowWebhookSecret] = useState(false);
-  const [webhookUrl, setWebhookUrl] = useState('/api/v1/telegram/webhook');
+  const [webhookUrl, setWebhookUrl] = useState(DEFAULT_TELEGRAM_WEBHOOK_URL);
   const [rateLimitPerMinute, setRateLimitPerMinute] = useState('30');
   const [linkCodeExpiryMinutes, setLinkCodeExpiryMinutes] = useState('10');
   const [notifyTaskAssigned, setNotifyTaskAssigned] = useState(true);
@@ -128,7 +138,7 @@ export default function AdminTelegramConfigPage() {
     if (!cfg || hydrated) return;
     setEnabled(cfg.enabled);
     setBotUsername(cfg.botUsername || '');
-    setWebhookUrl(cfg.webhookUrl || '/api/v1/telegram/webhook');
+    setWebhookUrl(normalizeWebhookUrl(cfg.webhookUrl));
     setRateLimitPerMinute(String(cfg.rateLimitPerMinute ?? 30));
     setLinkCodeExpiryMinutes(String(cfg.linkCodeExpiryMinutes ?? 10));
     setNotifyTaskAssigned(cfg.notifyTaskAssigned);
@@ -142,7 +152,7 @@ export default function AdminTelegramConfigPage() {
   const syncFormFromServer = (cfg: TelegramAdminConfig) => {
     setEnabled(cfg.enabled);
     setBotUsername(cfg.botUsername || '');
-    setWebhookUrl(cfg.webhookUrl || '/api/v1/telegram/webhook');
+    setWebhookUrl(normalizeWebhookUrl(cfg.webhookUrl));
     setRateLimitPerMinute(String(cfg.rateLimitPerMinute ?? 30));
     setLinkCodeExpiryMinutes(String(cfg.linkCodeExpiryMinutes ?? 10));
     setNotifyTaskAssigned(cfg.notifyTaskAssigned);
@@ -155,14 +165,11 @@ export default function AdminTelegramConfigPage() {
   };
 
   const resolvedWebhookDisplayUrl = useMemo(() => {
-    const raw = webhookUrl.trim() || '/api/v1/telegram/webhook';
+    const raw = normalizeWebhookUrl(webhookUrl);
     if (raw.startsWith('http://') || raw.startsWith('https://')) {
       return raw;
     }
-    if (typeof window !== 'undefined' && window.location?.origin) {
-      return `${window.location.origin}${raw.startsWith('/') ? raw : `/${raw}`}`;
-    }
-    return raw;
+    return `https://wmp-1.onrender.com${raw.startsWith('/') ? raw : `/${raw}`}`;
   }, [webhookUrl]);
 
   const saveMutation = useMutation({
@@ -172,7 +179,7 @@ export default function AdminTelegramConfigPage() {
         botUsername: botUsername.trim(),
         ...(botTokenInput.trim() ? { botToken: botTokenInput.trim() } : {}),
         ...(webhookSecretInput.trim() ? { webhookSecret: webhookSecretInput.trim() } : {}),
-        webhookUrl: webhookUrl.trim() || '/api/v1/telegram/webhook',
+        webhookUrl: normalizeWebhookUrl(webhookUrl),
         rateLimitPerMinute: Number(rateLimitPerMinute),
         linkCodeExpiryMinutes: Number(linkCodeExpiryMinutes),
         notifyTaskAssigned,
@@ -541,7 +548,7 @@ export default function AdminTelegramConfigPage() {
                     type="text"
                     value={webhookUrl}
                     onChange={(e) => setWebhookUrl(e.target.value)}
-                    placeholder="/api/v1/telegram/webhook"
+                    placeholder={DEFAULT_TELEGRAM_WEBHOOK_URL}
                     aria-invalid={Boolean(fieldErrors.webhookUrl)}
                     className={`w-full h-9 px-3 rounded border text-body-sm bg-surface font-mono ${
                       fieldErrors.webhookUrl ? 'border-danger' : 'border-border-strong'
