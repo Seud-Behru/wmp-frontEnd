@@ -168,4 +168,22 @@ describe('TelegramNotificationsSettings', () => {
     );
     expect(screen.getByRole('button', { name: 'Connect Telegram' })).toBeEnabled();
   });
+
+  it('automatically polls for Telegram connection after creating a link', async () => {
+    const user = userEvent.setup();
+    apiMocks.getStatus
+      .mockResolvedValueOnce({ linked: false })
+      .mockResolvedValueOnce({ linked: true });
+
+    renderSettings();
+
+    await user.click(await screen.findByRole('button', { name: 'Connect Telegram' }));
+    expect(await screen.findByRole('link', { name: 'Open Telegram' })).toBeInTheDocument();
+
+    expect(
+      await screen.findByText('Your Telegram account is connected', {}, { timeout: 5000 })
+    ).toBeInTheDocument();
+    expect(apiMocks.getStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('status')).toHaveTextContent('Your Telegram account is now connected.');
+  });
 });

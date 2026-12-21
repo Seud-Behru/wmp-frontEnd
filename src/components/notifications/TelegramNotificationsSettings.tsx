@@ -64,6 +64,11 @@ export function TelegramNotificationsSettings() {
   const statusQuery = useQuery({
     queryKey: queryKeys.telegram,
     queryFn: () => telegramApi.getStatus(),
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) =>
+      activeLink && activeLink.expiresAt > Date.now() && query.state.data?.linked !== true
+        ? 3000
+        : false,
   });
 
   const prefsQuery = useQuery({
@@ -123,9 +128,15 @@ export function TelegramNotificationsSettings() {
 
   useEffect(() => {
     if (!activeLink) return;
+    if (statusQuery.data?.linked === true) {
+      setActiveLink(null);
+      setActionError('');
+      setFeedback('Your Telegram account is now connected.');
+      return;
+    }
     const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [activeLink]);
+  }, [activeLink, statusQuery.data?.linked]);
 
   useEffect(() => {
     if (!confirmDisconnect) return;
