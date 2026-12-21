@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleLocalApiRequest } from '@/lib/api/localBackend';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -6,9 +7,28 @@ export const dynamic = 'force-dynamic';
 const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
 const PROXY_TIMEOUT_MS = 65_000;
 
+function getDeployedApiOrigin(): string {
+  return (process.env.API_ORIGIN || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, '');
+}
+
 function getApiOrigin(): string {
-  const configuredOrigin = (process.env.API_ORIGIN || '').trim().replace(/\/+$/, '');
-  return configuredOrigin || DEFAULT_API_ORIGIN;
+  if (process.env.WMP_USE_LOCAL_BACKEND === 'true') {
+    return '';
+  }
+  return getDeployedApiOrigin();
+}
+
+function isStrictBackendRoute(path: string[]): boolean {
+  return (
+    path[0] === 'penalties' ||
+    path[0] === 'penalty-policies' ||
+    (path[0] === 'me' &&
+      (path[1] === 'penalties' ||
+        path[1] === 'notifications' ||
+        path[1] === 'notification-prefs' ||
+        path[1] === 'telegram')) ||
+    (path[0] === 'admin' && path[1] === 'integrations' && path[2] === 'telegram')
+  );
 }
 
 function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {
@@ -26,7 +46,12 @@ async function handleProxy(
   context: { params: Promise<{ path: string[] }> }
 ): Promise<NextResponse> {
   const { path } = await context.params;
-  const origin = getApiOrigin();
+  const strictBackendRoute = isStrictBackendRoute(path);
+  const origin = strictBackendRoute ? getDeployedApiOrigin() : getApiOrigin();
+
+  if (!strictBackendRoute && (!origin || path[0] === 'evaluations')) {
+    return handleLocalApiRequest(req, path);
+  }
 
   if (req.headers.get('x-wmp-proxy') === '1') {
     return NextResponse.json(
@@ -43,14 +68,7 @@ async function handleProxy(
   const targetUrl = `${origin}/api/v1/${targetPath}${req.nextUrl.search}`;
 
   const forwardHeaders = new Headers();
-  const passthroughHeaderNames = [
-    'accept',
-    'authorization',
-    'content-type',
-    'cookie',
-    'x-request-id',
-    'x-telegram-bot-api-secret-token',
-  ];
+  const passthroughHeaderNames = ['accept', 'authorization', 'content-type', 'cookie', 'x-request-id'];
   for (const name of passthroughHeaderNames) {
     const val = req.headers.get(name);
     if (val) forwardHeaders.set(name, val);
@@ -89,21 +107,39 @@ async function handleProxy(
       responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
     }
 
+    if (upstream.status === 404 && !strictBackendRoute) {
+      return handleLocalApiRequest(req, path);
+    }
+
+    if (strictBackendRoute && contentType && contentType.toLowerCase().includes('text/html')) {
+      return NextResponse.json(
+        {
+          code: 'UPSTREAM_UNAVAILABLE',
+          status: 503,
+          title: 'Deployed backend returned an unexpected HTML response (possibly starting up). Please try again.',
+        },
+        { status: 503 }
+      );
+    }
+
     const resBody = upstream.status === 204 ? null : await upstream.arrayBuffer();
     return new NextResponse(resBody, {
       status: upstream.status,
       headers: responseHeaders,
     });
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === 'AbortError';
-    return NextResponse.json(
-      {
-        code: timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE',
-        status: 502,
-        title: timedOut ? 'The deployed API timed out.' : 'The deployed API is unavailable.',
-      },
-      { status: 502 }
-    );
+  } catch {
+    if (strictBackendRoute) {
+      return NextResponse.json(
+        {
+          code: 'UPSTREAM_UNAVAILABLE',
+          status: 503,
+          title: 'Could not reach the deployed backend. Please try again in a moment.',
+        },
+        { status: 503 }
+      );
+    }
+    // If upstream is unreachable or offline, fall back to local backend
+    return handleLocalApiRequest(req, path);
   } finally {
     clearTimeout(timeout);
   }

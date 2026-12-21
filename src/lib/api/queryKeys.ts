@@ -34,7 +34,6 @@ export const queryKeys = {
   workPeriods: (params?: Record<string, unknown>) => ['work-periods', params ?? {}] as const,
   notifications: (params?: Record<string, unknown>) => ['me', 'notifications', params ?? {}] as const,
   notificationPrefs: ['me', 'notification-prefs'] as const,
-  telegram: ['me', 'telegram'] as const,
   dashboardMe: ['dashboards', 'me'] as const,
   myPenalties: (params?: Record<string, unknown>) => ['me', 'penalties', params ?? {}] as const,
   penalties: (params?: Record<string, unknown>) => ['penalties', params ?? {}] as const,
@@ -45,6 +44,7 @@ export const queryKeys = {
   evaluationPeriod: ['evaluations', 'period'] as const,
   evaluationModels: ['evaluations', 'models'] as const,
   evaluationReports: (params?: Record<string, unknown>) => ['evaluations', 'reports', params ?? {}] as const,
+  telegram: ['me', 'telegram'] as const,
   telegramAdminConfig: ['admin', 'integrations', 'telegram'] as const,
   telegramAdminLinks: (params?: Record<string, unknown>) =>
     ['admin', 'integrations', 'telegram', 'links', params ?? {}] as const,

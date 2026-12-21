@@ -8,11 +8,32 @@ export type UpsertPrefInput = components['schemas']['notifications.UpsertPrefInp
 
 export const NOTIFICATION_EVENT_TYPE_OPTIONS = [
   { value: 'TASK_ASSIGNED', label: 'Task Assigned' },
+  { value: 'TASK_DUE_SOON', label: 'Task Due Soon' },
   { value: 'TASK_OVERDUE', label: 'Task Overdue / Deadline' },
-  { value: 'WORKLOG_REMINDER', label: 'Missing Work Log Reminder' },
   { value: 'COMMENT_MENTION', label: 'Comment & @Mention' },
-  { value: 'PENALTY_NOTICE', label: 'Late-Submission Penalty Notice' },
+  { value: 'WORK_LOG_REVIEWED', label: 'Work Log Approved / Rejected' },
+  { value: 'WORK_LOG_BLOCKED', label: 'Work Log Blocked' },
+  { value: 'MISSING_WORK_LOG', label: 'Missing Work Log Reminder' },
+  { value: 'PENALTY_PROPOSED', label: 'Late-Submission Penalty Notice' },
+  { value: 'DAILY_DIGEST', label: 'Daily Work Digest' },
 ] as const;
+
+export type NotificationChannelOption = 'IN_APP' | 'EMAIL' | 'TELEGRAM';
+export type NotificationDigestOption = 'NONE' | 'DAILY' | 'WEEKLY';
+
+export function normalizeNotificationChannel(channel?: string | null): NotificationChannelOption {
+  const upper = (channel ?? '').trim().toUpperCase();
+  if (upper === 'TELEGRAM') return 'TELEGRAM';
+  if (upper === 'EMAIL') return 'EMAIL';
+  return 'IN_APP';
+}
+
+export function normalizeDigestFrequency(freq?: string | null): NotificationDigestOption {
+  const upper = (freq ?? '').trim().toUpperCase();
+  if (upper === 'DAILY') return 'DAILY';
+  if (upper === 'WEEKLY') return 'WEEKLY';
+  return 'NONE';
+}
 
 function toQuery(params: Record<string, string | number | boolean | undefined>): string {
   const sp = new URLSearchParams();

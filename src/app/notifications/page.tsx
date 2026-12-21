@@ -1,21 +1,62 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, Check, ChevronLeft, ChevronRight, Lock, ShieldAlert } from 'lucide-react';
+import { Bell, Check, ChevronLeft, ChevronRight, Lock, Send, ShieldAlert } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, LoadingState } from '@/components/feedback/States';
 import { AppShell } from '@/components/layout/AppShell';
 import { ApiClientError } from '@/lib/api/client';
 import {
   NOTIFICATION_EVENT_TYPE_OPTIONS,
+  normalizeDigestFrequency,
+  normalizeNotificationChannel,
   type ApiNotificationPref,
+  type NotificationChannelOption,
+  type NotificationDigestOption,
   notificationsApi,
   resolveNotificationHref,
 } from '@/lib/api/notifications';
 import { queryKeys } from '@/lib/api/queryKeys';
+import { telegramApi } from '@/lib/api/telegram';
 import { useFeedbackStore } from '@/lib/feedback/feedbackStore';
 import { formatTimestampAddis } from '@/lib/utils/dates';
+
+const PREFERRED_CHANNEL_STORAGE_KEY = 'wmp_preferred_notif_channel';
+
+function readStoredChannel(): NotificationChannelOption | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PREFERRED_CHANNEL_STORAGE_KEY);
+    if (!raw) return null;
+    return normalizeNotificationChannel(raw);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredChannel(ch: NotificationChannelOption): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PREFERRED_CHANNEL_STORAGE_KEY, ch);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatChannelLabel(channel?: string | null): string {
+  const norm = normalizeNotificationChannel(channel);
+  if (norm === 'TELEGRAM') return 'Telegram';
+  if (norm === 'EMAIL') return 'Email';
+  return 'In-App';
+}
+
+function formatDigestLabel(freq?: string | null): string {
+  const norm = normalizeDigestFrequency(freq);
+  if (norm === 'DAILY') return 'Daily summary';
+  if (norm === 'WEEKLY') return 'Weekly summary';
+  return 'Immediate (no digest)';
+}
 
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
@@ -27,12 +68,39 @@ export default function NotificationsPage() {
   const [page, setPage] = useState(1);
 
   // Upsert preference form state
-  const [channel, setChannel] = useState('IN_APP');
-  const [eventType, setEventType] = useState('TASK_ASSIGNED');
+  const [channel, setChannel] = useState<NotificationChannelOption>('IN_APP');
+  const [eventType, setEventType] = useState<string>('TASK_ASSIGNED');
   const [enabled, setEnabled] = useState(true);
   const [quietStart, setQuietStart] = useState('21:00');
   const [quietEnd, setQuietEnd] = useState('07:30');
-  const [digestFrequency, setDigestFrequency] = useState('DAILY');
+  const [digestFrequency, setDigestFrequency] = useState<NotificationDigestOption>('DAILY');
+  const hasHydratedChannelRef = useRef(false);
+  const userChangedChannelRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('tab')?.toLowerCase() === 'prefs') {
+      setTab('PREFS');
+    }
+    const stored = readStoredChannel();
+    if (stored && !userChangedChannelRef.current) {
+      setChannel(stored);
+    }
+  }, []);
+
+  const handleSelectTab = (nextTab: 'INBOX' | 'PREFS') => {
+    setTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (nextTab === 'PREFS') {
+        url.searchParams.set('tab', 'prefs');
+      } else {
+        url.searchParams.delete('tab');
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
 
   const notificationsQuery = useQuery({
     queryKey: queryKeys.notifications({ unreadOnly, page, pageSize: 20 }),
@@ -42,8 +110,59 @@ export default function NotificationsPage() {
   const prefsQuery = useQuery({
     queryKey: queryKeys.notificationPrefs,
     queryFn: () => notificationsApi.listPrefs(),
-    enabled: tab === 'PREFS',
   });
+
+  const telegramStatusQuery = useQuery({
+    queryKey: queryKeys.telegram,
+    queryFn: () => telegramApi.getStatus(),
+    enabled: tab === 'PREFS',
+    retry: false,
+  });
+
+  const prefs = useMemo(() => prefsQuery.data ?? [], [prefsQuery.data]);
+
+  // Hydrate channel once from saved backend preferences if user hasn't manually changed it.
+  useEffect(() => {
+    if (!prefsQuery.isSuccess || hasHydratedChannelRef.current || userChangedChannelRef.current) return;
+    hasHydratedChannelRef.current = true;
+
+    const stored = readStoredChannel();
+    const enabledTelegram = prefs.find(
+      (p) => p.enabled && normalizeNotificationChannel(p.channel) === 'TELEGRAM'
+    );
+    const matchingStored = stored
+      ? prefs.find((p) => p.enabled && normalizeNotificationChannel(p.channel) === stored)
+      : undefined;
+
+    if (matchingStored) {
+      const next = normalizeNotificationChannel(matchingStored.channel);
+      setChannel(next);
+      writeStoredChannel(next);
+    } else if (enabledTelegram) {
+      setChannel('TELEGRAM');
+      writeStoredChannel('TELEGRAM');
+    } else if (stored) {
+      setChannel(stored);
+    }
+  }, [prefsQuery.isSuccess, prefs]);
+
+  // Sync form fields whenever the selected (eventType, channel) matches a saved rule.
+  useEffect(() => {
+    if (!prefsQuery.isSuccess) return;
+    const match = prefs.find(
+      (p) =>
+        (p.eventType ?? '').toUpperCase() === eventType.toUpperCase() &&
+        normalizeNotificationChannel(p.channel) === channel
+    );
+    if (match) {
+      setEnabled(Boolean(match.enabled));
+      setDigestFrequency(normalizeDigestFrequency(match.digestFrequency));
+      setQuietStart(match.quietStart ?? '');
+      setQuietEnd(match.quietEnd ?? '');
+    } else {
+      setEnabled(true);
+    }
+  }, [prefsQuery.isSuccess, prefs, eventType, channel]);
 
   const markReadMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.markRead(id),
@@ -81,7 +200,23 @@ export default function NotificationsPage() {
       quietEnd?: string;
       digestFrequency?: string;
     }) => notificationsApi.upsertPref(input),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      const savedChannel = normalizeNotificationChannel(saved.channel);
+      writeStoredChannel(savedChannel);
+      setChannel(savedChannel);
+      queryClient.setQueryData<ApiNotificationPref[]>(queryKeys.notificationPrefs, (prev = []) => {
+        const idx = prev.findIndex(
+          (p) =>
+            (p.eventType ?? '').toUpperCase() === (saved.eventType ?? '').toUpperCase() &&
+            normalizeNotificationChannel(p.channel) === savedChannel
+        );
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = saved;
+          return next;
+        }
+        return [...prev, saved];
+      });
       queryClient.invalidateQueries({ queryKey: queryKeys.notificationPrefs });
       pushToast({ kind: 'success', title: 'Notification preference saved' });
     },
@@ -105,7 +240,6 @@ export default function NotificationsPage() {
   const total = notificationsQuery.data?.total ?? 0;
   const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 20));
-  const prefs = prefsQuery.data ?? [];
 
   const handleToggleExistingPref = (pref: ApiNotificationPref) => {
     if (!pref.channel || !pref.eventType || upsertPrefMutation.isPending) return;
@@ -113,9 +247,9 @@ export default function NotificationsPage() {
       channel: pref.channel,
       eventType: pref.eventType,
       enabled: !pref.enabled,
-      quietStart: pref.quietStart,
-      quietEnd: pref.quietEnd,
-      digestFrequency: pref.digestFrequency,
+      quietStart: pref.quietStart || undefined,
+      quietEnd: pref.quietEnd || undefined,
+      digestFrequency: normalizeDigestFrequency(pref.digestFrequency),
     });
   };
 
@@ -151,7 +285,7 @@ export default function NotificationsPage() {
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => handleSelectTab(t.id)}
             className={`px-3 py-2 font-label text-label-md border-b-2 whitespace-nowrap ${
               tab === t.id
                 ? 'border-primary text-primary'
@@ -329,6 +463,21 @@ export default function NotificationsPage() {
             <span>Security and mandatory audit notices remain locked ON regardless of channel toggles.</span>
           </div>
 
+          {channel === 'TELEGRAM' && telegramStatusQuery.isSuccess && !telegramStatusQuery.data?.linked && (
+            <div className="p-3 rounded border border-warning bg-warning-tint text-on-warning-tint flex flex-wrap items-center justify-between gap-2 text-body-sm">
+              <div className="flex items-center gap-2">
+                <Send className="w-4 h-4 shrink-0" />
+                <span>
+                  Your Telegram account is not linked yet. Link your Telegram chat before enabling Telegram
+                  notifications.
+                </span>
+              </div>
+              <Link href="/profile" className="font-label text-label-md underline hover:opacity-80">
+                Link in Profile
+              </Link>
+            </div>
+          )}
+
           <section className="bg-surface border border-border rounded-md p-gutter-lg flex flex-col gap-4">
             <h2 className="font-title text-title-md text-on-surface border-b border-border pb-2">
               Update Preference Rule
@@ -337,13 +486,22 @@ export default function NotificationsPage() {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (upsertPrefMutation.isPending) return;
+                const hasStart = Boolean(quietStart.trim());
+                const hasEnd = Boolean(quietEnd.trim());
+                if (hasStart !== hasEnd) {
+                  pushToast({
+                    kind: 'error',
+                    title: 'Provide both Quiet Hours Start and End, or leave both blank.',
+                  });
+                  return;
+                }
                 upsertPrefMutation.mutate({
                   channel,
                   eventType,
                   enabled,
-                  quietStart: quietStart || undefined,
-                  quietEnd: quietEnd || undefined,
-                  digestFrequency: digestFrequency || undefined,
+                  quietStart: hasStart ? quietStart.trim() : undefined,
+                  quietEnd: hasEnd ? quietEnd.trim() : undefined,
+                  digestFrequency,
                 });
               }}
               className="grid grid-cols-1 sm:grid-cols-3 gap-4"
@@ -372,7 +530,12 @@ export default function NotificationsPage() {
                 <select
                   id="pref-channel"
                   value={channel}
-                  onChange={(e) => setChannel(e.target.value)}
+                  onChange={(e) => {
+                    const nextChannel = normalizeNotificationChannel(e.target.value);
+                    userChangedChannelRef.current = true;
+                    setChannel(nextChannel);
+                    writeStoredChannel(nextChannel);
+                  }}
                   className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
                 >
                   <option value="IN_APP">In-App</option>
@@ -387,13 +550,12 @@ export default function NotificationsPage() {
                 <select
                   id="pref-digest"
                   value={digestFrequency}
-                  onChange={(e) => setDigestFrequency(e.target.value)}
+                  onChange={(e) => setDigestFrequency(normalizeDigestFrequency(e.target.value))}
                   className="w-full h-9 px-2.5 rounded border border-border-strong bg-surface text-body-sm"
                 >
-                  <option value="IMMEDIATE">Immediate</option>
+                  <option value="NONE">Immediate (no digest)</option>
                   <option value="DAILY">Daily summary</option>
                   <option value="WEEKLY">Weekly summary</option>
-                  <option value="OFF">Disabled</option>
                 </select>
               </div>
               <div>
@@ -464,24 +626,45 @@ export default function NotificationsPage() {
                   >
                     <div>
                       <div className="font-label text-label-md text-on-surface">
-                        {p.eventType} · <span className="font-mono text-primary">{p.channel}</span>
+                        {p.eventType} ·{' '}
+                        <span className="font-mono text-primary">{formatChannelLabel(p.channel)}</span>
                       </div>
                       <div className="font-label text-label-sm text-text-secondary">
-                        Digest: {p.digestFrequency || 'Default'} · Quiet: {p.quietStart || '—'}–{p.quietEnd || '—'}
+                        Digest: {formatDigestLabel(p.digestFrequency)} · Quiet: {p.quietStart || '—'}–
+                        {p.quietEnd || '—'}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={upsertPrefMutation.isPending}
-                      onClick={() => handleToggleExistingPref(p)}
-                      className={`h-8 px-3 rounded border font-label text-label-sm ${
-                        p.enabled
-                          ? 'border-primary bg-primary-tint text-on-primary-tint'
-                          : 'border-border-strong bg-surface text-text-secondary'
-                      }`}
-                    >
-                      {p.enabled ? 'Enabled' : 'Disabled'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextChannel = normalizeNotificationChannel(p.channel);
+                          userChangedChannelRef.current = true;
+                          if (p.eventType) setEventType(p.eventType.toUpperCase());
+                          setChannel(nextChannel);
+                          writeStoredChannel(nextChannel);
+                          setEnabled(Boolean(p.enabled));
+                          setDigestFrequency(normalizeDigestFrequency(p.digestFrequency));
+                          setQuietStart(p.quietStart ?? '');
+                          setQuietEnd(p.quietEnd ?? '');
+                        }}
+                        className="h-8 px-2.5 rounded border border-border-strong bg-surface hover:bg-surface-subtle font-label text-label-sm text-on-surface"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={upsertPrefMutation.isPending}
+                        onClick={() => handleToggleExistingPref(p)}
+                        className={`h-8 px-3 rounded border font-label text-label-sm ${
+                          p.enabled
+                            ? 'border-primary bg-primary-tint text-on-primary-tint'
+                            : 'border-border-strong bg-surface text-text-secondary'
+                        }`}
+                      >
+                        {p.enabled ? 'Enabled' : 'Disabled'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
