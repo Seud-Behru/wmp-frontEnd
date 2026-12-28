@@ -48,4 +48,7 @@ export const queryKeys = {
   telegramAdminConfig: ['admin', 'integrations', 'telegram'] as const,
   telegramAdminLinks: (params?: Record<string, unknown>) =>
     ['admin', 'integrations', 'telegram', 'links', params ?? {}] as const,
+  aiStatus: (userId?: string | null) => ['ai', 'status', userId ?? 'anon'] as const,
+  aiUsage: ['ai', 'usage'] as const,
+  aiSettings: ['ai', 'settings'] as const,
 };

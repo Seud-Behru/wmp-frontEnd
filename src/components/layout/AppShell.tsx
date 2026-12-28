@@ -29,6 +29,7 @@ import {
   Shield,
   ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   Upload,
   User as UserIcon,
   Users,
@@ -39,6 +40,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AiAssistantPanel } from '@/components/ai/AiAssistantPanel';
+import { useAiStatus } from '@/components/hooks/useAiStatus';
 import { useCurrentUser } from '@/components/hooks/useCurrentUser';
 import { CommandPaletteModal } from '@/components/search/CommandPaletteModal';
 import { AvatarCircle } from '@/components/ui/Badges';
@@ -48,6 +51,7 @@ import { queryKeys } from '@/lib/api/queryKeys';
 import { worklogsApi } from '@/lib/api/worklogs';
 import {
   canImportData,
+  canManageAi,
   canManageCategories,
   canManageInvitations,
   canManageOrganization,
@@ -77,6 +81,7 @@ interface NavItem {
 export function AppShell({
   breadcrumb,
   children,
+  aiContext,
 }: {
   breadcrumb: string[];
   children: ReactNode;
@@ -145,6 +150,8 @@ export function AppShell({
   const canAdminCategories = canManageCategories(permissions);
   const canAdminPenaltyPolicies = canManagePenaltyPolicies(permissions);
   const canAdminTelegram = canManageTelegram(permissions);
+  const canAdminAi = canManageAi(permissions);
+  const { available: aiAvailable, enabled: aiEnabled } = useAiStatus();
   const canAdminImport = canImportData(permissions);
   const canAdminAudit = canViewAuditLogPermission(permissions);
 
@@ -187,6 +194,12 @@ export function AppShell({
     { href: '/admin/categories', label: 'Project Categories', icon: FolderTree, visible: canAdminCategories },
     { href: '/admin/penalty-policies', label: 'Penalty Policies', icon: SlidersHorizontal, visible: canAdminPenaltyPolicies },
     { href: '/admin/telegram', label: 'Telegram Config', icon: Bot, visible: canAdminTelegram },
+    {
+      href: '/admin/ai',
+      label: 'AI Assistant',
+      icon: Sparkles,
+      visible: canAdminAi && (aiAvailable || aiEnabled),
+    },
     { href: '/admin/import', label: 'Data Import', icon: Upload, visible: canAdminImport },
     { href: '/admin/audit', label: 'Audit Log', icon: ShieldAlert, visible: canAdminAudit },
   ];
@@ -577,6 +590,7 @@ export function AppShell({
       </nav>
 
       <CommandPaletteModal />
+      <AiAssistantPanel aiContext={aiContext} />
     </div>
   );
 }

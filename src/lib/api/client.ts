@@ -210,6 +210,8 @@ export interface ApiRequestOptions {
   isMultipart?: boolean;
   skipAuthRefresh?: boolean;
   redirectOnAuthFailure?: boolean;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(
@@ -219,13 +221,30 @@ export async function apiRequest<T>(
   const method = (options.method ?? 'GET').toUpperCase() as NonNullable<ApiRequestOptions['method']>;
   const isSafeGet = method === 'GET';
   const maxRetries = isSafeGet ? GET_RETRY_DELAYS_MS.length : 0;
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const { url, credentials } = buildApiUrl(path);
 
   let hasTriedRefresh = false;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (options.signal?.aborted) {
+      throw new ApiClientError({
+        code: 'CANCELLED',
+        status: 499,
+        title: 'Request cancelled.',
+      });
+    }
+
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    if (options.signal) {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     let slowMarked = false;
     const slowTimer = setTimeout(() => {
       slowMarked = true;
@@ -305,20 +324,31 @@ export async function apiRequest<T>(
       if (err instanceof ApiClientError) {
         throw err;
       }
+      const callerAborted = Boolean(options.signal?.aborted) && !timedOut;
+      if (callerAborted) {
+        throw new ApiClientError({
+          code: 'CANCELLED',
+          status: 499,
+          title: 'Request cancelled.',
+        });
+      }
       const isTransient = err instanceof Error && (err.name === 'AbortError' || err instanceof TypeError);
       if (isSafeGet && isTransient && attempt < maxRetries) {
         await sleep(GET_RETRY_DELAYS_MS[attempt]);
         continue;
       }
-      const isTimeout = err instanceof Error && err.name === 'AbortError';
+      const isTimeout = timedOut || (err instanceof Error && err.name === 'AbortError');
       throw new ApiClientError({
         code: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
         status: isTimeout ? 504 : 503,
         title: isTimeout
-          ? 'The server took longer than 60 seconds to respond. Please try again.'
+          ? `The server took longer than ${Math.round(timeoutMs / 1000)} seconds to respond. Please try again.`
           : 'Network error while contacting the server.',
       });
     } finally {
+      if (options.signal) {
+        options.signal.removeEventListener('abort', onExternalAbort);
+      }
       clearTimeout(timeoutId);
       clearTimeout(slowTimer);
       if (slowMarked) {
