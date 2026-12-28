@@ -1,170 +1,56 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { handleLocalApiRequest } from '@/lib/api/localBackend';
+import { NextRequest } from 'next/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET, POST } from '@/app/api/v1/[...path]/route';
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
+describe('/api/v1/[...path] proxy route', () => {
+  const originalFetch = global.fetch;
 
-const DEFAULT_API_ORIGIN = 'https://wmp-1.onrender.com';
-const PROXY_TIMEOUT_MS = 65_000;
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
 
-function getDeployedApiOrigin(): string {
-  return (process.env.API_ORIGIN || DEFAULT_API_ORIGIN).trim().replace(/\/+$/, '');
-}
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
 
-function getApiOrigin(): string {
-  if (process.env.WMP_USE_LOCAL_BACKEND === 'true') {
-    return '';
-  }
-  return getDeployedApiOrigin();
-}
+  it('rejects proxy loops with 502 PROXY_LOOP', async () => {
+    const req = new NextRequest('http://localhost:3000/api/v1/me/telegram', {
+      method: 'GET',
+      headers: { 'x-wmp-proxy': '1' },
+    });
 
-function isStrictBackendRoute(path: string[]): boolean {
-  return (
-    path[0] === 'penalties' ||
-    path[0] === 'penalty-policies' ||
-    (path[0] === 'me' &&
-      (path[1] === 'penalties' ||
-        path[1] === 'notifications' ||
-        path[1] === 'notification-prefs' ||
-        path[1] === 'telegram')) ||
-    path[0] === 'telegram' ||
-    (path[0] === 'admin' && path[1] === 'integrations' && path[2] === 'telegram')
-  );
-}
+    const res = await GET(req, { params: Promise.resolve({ path: ['me', 'telegram'] }) });
+    const body = await res.json();
 
-function rewriteSetCookie(cookieHeader: string, isHttpDev: boolean): string {
-  // Strip any backend Domain attribute so the cookie binds to the frontend same-origin host.
-  let updated = cookieHeader.replace(/;\s*Domain=[^;]+/gi, '');
-  // On plain HTTP localhost dev, strip Secure so the browser stores and sends the httpOnly SameSite=Lax cookie.
-  if (isHttpDev) {
-    updated = updated.replace(/;\s*Secure\b/gi, '');
-  }
-  return updated;
-}
+    expect(res.status).toBe(502);
+    expect(body.code).toBe('PROXY_LOOP');
+  });
 
-async function handleProxy(
-  req: NextRequest,
-  context: { params: Promise<{ path: string[] }> }
-): Promise<NextResponse> {
-  const { path } = await context.params;
-  const strictBackendRoute = isStrictBackendRoute(path);
-  const origin = strictBackendRoute ? getDeployedApiOrigin() : getApiOrigin();
-
-  if (!strictBackendRoute && (!origin || path[0] === 'evaluations')) {
-    return handleLocalApiRequest(req, path);
-  }
-
-  if (req.headers.get('x-wmp-proxy') === '1') {
-    return NextResponse.json(
-      {
-        code: 'PROXY_LOOP',
-        status: 502,
-        title: 'API proxy target points back to this server.',
-      },
-      { status: 502 }
+  it('forwards telegram webhook secret header to upstream backend', async () => {
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
     );
-  }
+    global.fetch = fetchSpy as unknown as typeof fetch;
 
-  const targetPath = path.map(encodeURIComponent).join('/');
-  const targetUrl = `${origin}/api/v1/${targetPath}${req.nextUrl.search}`;
-
-  const forwardHeaders = new Headers();
-  const passthroughHeaderNames = [
-    'accept',
-    'authorization',
-    'content-type',
-    'cookie',
-    'x-request-id',
-    'x-telegram-bot-api-secret-token',
-  ];
-  for (const name of passthroughHeaderNames) {
-    const val = req.headers.get(name);
-    if (val) forwardHeaders.set(name, val);
-  }
-  forwardHeaders.set('x-wmp-proxy', '1');
-
-  const hasBody = !['GET', 'HEAD'].includes(req.method.toUpperCase());
-  const body = hasBody ? await req.arrayBuffer() : undefined;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
-
-  try {
-    const upstream = await fetch(targetUrl, {
-      method: req.method,
-      headers: forwardHeaders,
-      body,
-      redirect: 'manual',
-      signal: controller.signal,
+    const req = new NextRequest('http://localhost:3000/api/v1/telegram/webhook', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-telegram-bot-api-secret-token': 'secret-123',
+      },
+      body: JSON.stringify({ update_id: 1 }),
     });
 
-    const responseHeaders = new Headers();
-    const contentType = upstream.headers.get('content-type');
-    if (contentType) responseHeaders.set('content-type', contentType);
-    const requestId = upstream.headers.get('x-request-id');
-    if (requestId) responseHeaders.set('x-request-id', requestId);
+    const res = await POST(req, { params: Promise.resolve({ path: ['telegram', 'webhook'] }) });
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    const forwardedProto = req.headers.get('x-forwarded-proto');
-    const isHttps = req.nextUrl.protocol === 'https:' || forwardedProto === 'https';
-    const isHttpDev = !isHttps;
-    const setCookies =
-      typeof upstream.headers.getSetCookie === 'function'
-        ? upstream.headers.getSetCookie()
-        : [];
-    for (const cookie of setCookies) {
-      responseHeaders.append('set-cookie', rewriteSetCookie(cookie, isHttpDev));
-    }
-
-    if (upstream.status === 404 && !strictBackendRoute) {
-      return handleLocalApiRequest(req, path);
-    }
-
-    if (strictBackendRoute && contentType && contentType.toLowerCase().includes('text/html')) {
-      return NextResponse.json(
-        {
-          code: 'UPSTREAM_UNAVAILABLE',
-          status: 503,
-          title: 'Deployed backend returned an unexpected HTML response (possibly starting up). Please try again.',
-        },
-        { status: 503 }
-      );
-    }
-
-    const resBody = upstream.status === 204 ? null : await upstream.arrayBuffer();
-    return new NextResponse(resBody, {
-      status: upstream.status,
-      headers: responseHeaders,
-    });
-  } catch {
-    if (strictBackendRoute) {
-      return NextResponse.json(
-        {
-          code: 'UPSTREAM_UNAVAILABLE',
-          status: 503,
-          title: 'Could not reach the deployed backend. Please try again in a moment.',
-        },
-        { status: 503 }
-      );
-    }
-    // If upstream is unreachable or offline, fall back to local backend
-    return handleLocalApiRequest(req, path);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  return handleProxy(req, ctx);
-}
-export async function POST(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  return handleProxy(req, ctx);
-}
-export async function PUT(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  return handleProxy(req, ctx);
-}
-export async function PATCH(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  return handleProxy(req, ctx);
-}
-export async function DELETE(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
-  return handleProxy(req, ctx);
-}
+    const [, init] = fetchSpy.mock.calls[0];
+    const forwardedHeaders = init.headers as Headers;
+    expect(forwardedHeaders.get('x-telegram-bot-api-secret-token')).toBe('secret-123');
+    expect(forwardedHeaders.get('x-wmp-proxy')).toBe('1');
+  });
+});

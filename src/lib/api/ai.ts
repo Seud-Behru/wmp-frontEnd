@@ -147,14 +147,14 @@ export const aiApi = {
     if (isAiMockEnabled()) {
       return aiMock.getSettings();
     }
-    return apiRequest<AiSettingsResponse>('/admin/ai/settings');
+    return apiRequest<AiSettingsResponse>('/ai/settings');
   },
 
   updateSettings(input: UpdateAiSettingsRequest): Promise<AiSettingsResponse> {
     if (isAiMockEnabled()) {
       return aiMock.updateSettings(input);
     }
-    return apiRequest<AiSettingsResponse>('/admin/ai/settings', {
+    return apiRequest<AiSettingsResponse>('/ai/settings', {
       method: 'PUT',
       body: input,
     });
@@ -164,6 +164,6 @@ export const aiApi = {
     if (isAiMockEnabled()) {
       return aiMock.getUsage();
     }
-    return apiRequest<AiUsageResponse>('/admin/ai/usage');
+    return apiRequest<AiUsageResponse>('/ai/usage');
   },
 };
