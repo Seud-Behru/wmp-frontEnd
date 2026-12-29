@@ -267,9 +267,13 @@ export function AiAssistantPanel({
             return;
           }
         }
+        const serverMessage =
+          err instanceof ApiClientError && err.title
+            ? err.title
+            : 'Something went wrong reaching the assistant. Please try again.';
         setChatError({
           kind: 'server',
-          message: 'Something went wrong reaching the assistant. Please try again.',
+          message: serverMessage,
           retryPrompt: trimmed,
         });
         setAnnouncement('Failed to get an answer from the assistant.');
